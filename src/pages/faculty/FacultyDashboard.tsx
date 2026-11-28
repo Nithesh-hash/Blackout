@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { db } from '../../config/firebase';
 import { useAuth } from '../../contexts/AuthContext';
+import { ensureFacultyGradesSubmittedAttempts } from '../../services/sparkApi';
 import {
   Classroom,
   ExamResult,
@@ -68,9 +69,11 @@ export const FacultyDashboard: React.FC = () => {
           if (!selectedSessionId && list.length > 0) setSelectedSessionId(list[0].id);
         }
       ),
-      onSnapshot(query(collection(db, 'quizAttempts'), where('facultyId', '==', uid)), (s) =>
-        setAttempts(s.docs.map((d) => d.data() as QuizAttempt))
-      ),
+      onSnapshot(query(collection(db, 'quizAttempts'), where('facultyId', '==', uid)), (s) => {
+        const list = s.docs.map((d) => d.data() as QuizAttempt);
+        setAttempts(list);
+        void ensureFacultyGradesSubmittedAttempts(list);
+      }),
       onSnapshot(
         query(
           collection(db, 'incidents'),

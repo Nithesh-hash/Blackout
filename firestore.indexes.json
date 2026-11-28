@@ -41,6 +41,14 @@
       ]
     },
     {
+      "collectionGroup": "quizSetSlots",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "sessionId", "order": "ASCENDING" },
+        { "fieldPath": "assignedToStudentId", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "qrTokens",
       "queryScope": "COLLECTION",
       "fields": [

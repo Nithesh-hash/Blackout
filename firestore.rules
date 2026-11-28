@@ -39,46 +39,72 @@ service cloud.firestore {
         && request.auth.uid in get(/databases/$(database)/documents/classrooms/$(classroomId)).data.studentIds;
     }
 
-    // Users: self-read, admin read all, faculty read students
+    // Users: self-read, admin manages all, faculty reads student profiles, one-time admin bootstrap
     match /users/{uid} {
       allow read: if isSignedIn() && (
         request.auth.uid == uid
         || isAdmin()
         || (isFaculty() && resource.data.role == 'student')
       );
-      allow write: if false;
+      allow create: if isAdmin() || (
+        isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.role == 'admin'
+        && request.resource.data.status == 'active'
+        && !exists(/databases/$(database)/documents/platformSettings/bootstrap)
+      );
+      allow update: if isAdmin() || (
+        isActiveUser()
+        && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLoginAt'])
+      );
+      allow delete: if false;
     }
 
-    // Platform settings: any active signed-in user can read defaults; only Cloud Functions write
+    // One-time bootstrap lock & global platform defaults
+    match /platformSettings/bootstrap {
+      allow read: if true;
+      allow create: if isSignedIn()
+        && !exists(/databases/$(database)/documents/platformSettings/bootstrap);
+      allow update, delete: if false;
+    }
+
     match /platformSettings/{docId} {
       allow read: if isActiveUser();
-      allow write: if false;
+      allow create: if isAdmin() || (
+        docId == 'global'
+        && isSignedIn()
+        && !exists(/databases/$(database)/documents/platformSettings/bootstrap)
+      );
+      allow update, delete: if isAdmin();
     }
 
-    // Classrooms: scoped by role membership
+    // Classrooms: admin manages; assigned faculty and enrolled students read
     match /classrooms/{classroomId} {
       allow read: if isAdmin()
         || (isFaculty() && request.auth.uid in resource.data.facultyIds)
         || (isStudent() && request.auth.uid in resource.data.studentIds);
-      allow write: if false;
+      allow write: if isAdmin();
     }
 
     // Faculty assignments
     match /facultyAssignments/{assignmentId} {
       allow read: if isAdmin() || (isFaculty() && resource.data.facultyId == request.auth.uid);
-      allow write: if false;
+      allow write: if isAdmin();
     }
 
     // Question banks: never readable by students
     match /questionBanks/{bankId} {
       allow read: if isAdmin() || (isFaculty() && resource.data.facultyId == request.auth.uid);
-      allow write: if false;
+      allow create: if isAdmin() || (isFaculty() && request.resource.data.facultyId == request.auth.uid);
+      allow update, delete: if isAdmin() || (isFaculty() && resource.data.facultyId == request.auth.uid);
     }
 
     // Question items (contains answer keys): strictly denied to students
     match /quizQuestions/{questionId} {
       allow read: if isAdmin() || (isFaculty() && resource.data.facultyId == request.auth.uid);
-      allow write: if false;
+      allow create: if isAdmin() || (isFaculty() && request.resource.data.facultyId == request.auth.uid);
+      allow update, delete: if isAdmin() || (isFaculty() && resource.data.facultyId == request.auth.uid);
     }
 
     // Quizzes metadata
@@ -86,7 +112,8 @@ service cloud.firestore {
       allow read: if isAdmin()
         || (isFaculty() && resource.data.facultyId == request.auth.uid)
         || isEnrolledInClassroom(resource.data.classroomId);
-      allow write: if false;
+      allow create: if isAdmin() || (isFaculty() && request.resource.data.facultyId == request.auth.uid);
+      allow update, delete: if isAdmin() || (isFaculty() && resource.data.facultyId == request.auth.uid);
     }
 
     // Quiz sessions metadata
@@ -94,66 +121,139 @@ service cloud.firestore {
       allow read: if isAdmin()
         || (isFaculty() && resource.data.facultyId == request.auth.uid)
         || isEnrolledInClassroom(resource.data.classroomId);
-      allow write: if false;
+      allow create: if isAdmin() || (isFaculty() && request.resource.data.facultyId == request.auth.uid);
+      allow update, delete: if isAdmin() || (isFaculty() && resource.data.facultyId == request.auth.uid);
     }
 
-    // Backend-only sensitive collections
+    // Faculty-only quizSets (contains answer keys): strictly denied to students
     match /quizSets/{setId} {
-      allow read, write: if false;
+      allow read: if isAdmin() || (isFaculty() && resource.data.facultyId == request.auth.uid);
+      allow create: if isAdmin() || (isFaculty() && request.resource.data.facultyId == request.auth.uid);
+      allow update, delete: if isAdmin() || (isFaculty() && resource.data.facultyId == request.auth.uid);
     }
 
-    match /attemptSecrets/{attemptId} {
-      allow read, write: if false;
+    // Student-claimable set slots (no question text or answer keys)
+    match /quizSetSlots/{slotId} {
+      allow read: if isAdmin()
+        || (isFaculty() && resource.data.facultyId == request.auth.uid)
+        || isEnrolledInClassroom(resource.data.classroomId);
+      allow create: if isAdmin() || (isFaculty() && request.resource.data.facultyId == request.auth.uid);
+      allow update: if isAdmin()
+        || (isFaculty() && resource.data.facultyId == request.auth.uid)
+        || (
+          isEnrolledInClassroom(resource.data.classroomId)
+          && resource.data.assignedToStudentId == null
+          && request.resource.data.assignedToStudentId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assignedToStudentId'])
+        );
+      allow delete: if isAdmin() || (isFaculty() && resource.data.facultyId == request.auth.uid);
     }
 
+    // Single-question delivery items (no answer key; students can only GET their active index)
+    match /quizSetItems/{itemId} {
+      allow get: if isAdmin()
+        || (isFaculty() && resource.data.facultyId == request.auth.uid)
+        || (
+          isStudent()
+          && get(/databases/$(database)/documents/quizSetSlots/$(resource.data.setId)).data.assignedToStudentId == request.auth.uid
+          && get(/databases/$(database)/documents/quizAttempts/$(resource.data.sessionId + '_' + request.auth.uid)).data.currentQuestionIndex == resource.data.questionIndex
+        );
+      allow list: if isAdmin() || (isFaculty() && resource.data.facultyId == request.auth.uid);
+      allow create: if isAdmin() || (isFaculty() && request.resource.data.facultyId == request.auth.uid);
+      allow update, delete: if isAdmin() || (isFaculty() && resource.data.facultyId == request.auth.uid);
+    }
+
+    // QR tokens (contains SHA-256 tokenHash only)
     match /qrTokens/{tokenId} {
-      allow read, write: if false;
+      allow read: if isAdmin()
+        || (isFaculty() && resource.data.facultyId == request.auth.uid)
+        || isEnrolledInClassroom(resource.data.classroomId);
+      allow create: if isAdmin() || (isFaculty() && request.resource.data.facultyId == request.auth.uid);
+      allow update: if isAdmin()
+        || (isFaculty() && resource.data.facultyId == request.auth.uid)
+        || (
+          isEnrolledInClassroom(resource.data.classroomId)
+          && resource.data.revoked == false
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['redemptionCount'])
+        );
+      allow delete: if isAdmin() || (isFaculty() && resource.data.facultyId == request.auth.uid);
     }
 
-    // Student attempts: strictly owned or supervised by assigned faculty / admin
+    // Student attempts: forward-only index progression enforced in rules
     match /quizAttempts/{attemptId} {
       allow read: if isAdmin()
         || (isFaculty() && resource.data.facultyId == request.auth.uid)
         || (isStudent() && resource.data.studentId == request.auth.uid);
-      allow write: if false;
+      allow create: if isStudent()
+        && request.resource.data.studentId == request.auth.uid
+        && attemptId == (request.resource.data.sessionId + '_' + request.auth.uid)
+        && request.resource.data.currentQuestionIndex == 0
+        && isEnrolledInClassroom(request.resource.data.classroomId);
+      allow update: if isAdmin()
+        || (isFaculty() && resource.data.facultyId == request.auth.uid)
+        || (
+          isStudent()
+          && resource.data.studentId == request.auth.uid
+          && request.resource.data.studentId == resource.data.studentId
+          && request.resource.data.currentQuestionIndex >= resource.data.currentQuestionIndex
+          && request.resource.data.currentQuestionIndex <= resource.data.currentQuestionIndex + 1
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'finalScore', 'correctCount', 'incorrectCount', 'resultPublished', 'assignedSetId'
+          ])
+        );
+      allow delete: if false;
     }
 
-    // Unlocked attempt questions (contains only unlocked question text & shuffled options, no answer key)
+    // Unlocked attempt questions
     match /attemptQuestions/{aqId} {
       allow read: if isAdmin()
         || (isStudent() && resource.data.studentId == request.auth.uid)
         || (isFaculty() && get(/databases/$(database)/documents/quizAttempts/$(resource.data.attemptId)).data.facultyId == request.auth.uid);
-      allow write: if false;
+      allow create: if isStudent()
+        && request.resource.data.studentId == request.auth.uid
+        && get(/databases/$(database)/documents/quizAttempts/$(request.resource.data.attemptId)).data.currentQuestionIndex == request.resource.data.questionIndex;
+      allow update: if isStudent()
+        && resource.data.studentId == request.auth.uid
+        && resource.data.action == null;
+      allow delete: if false;
     }
 
-    // Answers: hidden from students until faculty publishes results
+    // Append-only student answers: hidden until faculty publishes results
     match /answers/{answerId} {
       allow read: if isAdmin()
         || (isFaculty() && get(/databases/$(database)/documents/quizAttempts/$(resource.data.attemptId)).data.facultyId == request.auth.uid)
         || (isStudent() && resource.data.studentId == request.auth.uid
             && get(/databases/$(database)/documents/quizAttempts/$(resource.data.attemptId)).data.resultPublished == true);
-      allow write: if false;
+      allow create: if isStudent()
+        && request.resource.data.studentId == request.auth.uid
+        && get(/databases/$(database)/documents/quizAttempts/$(request.resource.data.attemptId)).data.currentQuestionIndex == request.resource.data.questionIndex;
+      allow update, delete: if false;
     }
 
-    // Security & behavior incidents: faculty & admin review only
+    // Security & behavior incidents: student creates, faculty/admin review
     match /incidents/{incidentId} {
       allow read: if isAdmin()
         || (isFaculty() && resource.data.facultyId == request.auth.uid);
-      allow write: if false;
+      allow create: if isStudent() && request.resource.data.studentId == request.auth.uid;
+      allow update: if isAdmin()
+        || (isFaculty() && resource.data.facultyId == request.auth.uid);
+      allow delete: if false;
     }
 
-    // Final results: students can only read once faculty publishes results
+    // Final results: faculty/admin write; student reads only when published
     match /results/{attemptId} {
       allow read: if isAdmin()
         || (isFaculty() && resource.data.facultyId == request.auth.uid)
         || (isStudent() && resource.data.studentId == request.auth.uid && resource.data.resultPublished == true);
-      allow write: if false;
+      allow create, update: if isAdmin()
+        || (isFaculty() && request.resource.data.facultyId == request.auth.uid);
+      allow delete: if false;
     }
 
-    // Audit logs: admin read-only
+    // Audit logs: admin read & append
     match /auditLogs/{logId} {
-      allow read: if isAdmin();
-      allow write: if false;
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
     }
 
     // Default deny
