@@ -31,6 +31,11 @@ export const StudentExamPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
 
   const [unlockedPayload, setUnlockedPayload] = useState<UnlockedQuestionPayload | null>(null);
+  const [optionsPreview, setOptionsPreview] = useState<{
+    options: string[];
+    marks: number;
+    difficulty: string;
+  } | null>(null);
   const [unlocking, setUnlocking] = useState(false);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [submittingAction, setSubmittingAction] = useState(false);
@@ -97,6 +102,18 @@ export const StudentExamPage: React.FC = () => {
         });
       } else {
         setUnlockedPayload(null);
+        void api
+          .loadCurrentQuestionOptions({ attemptId })
+          .then((preview) => {
+            if (!preview.finished) {
+              setOptionsPreview({
+                options: preview.options,
+                marks: preview.marks,
+                difficulty: preview.difficulty,
+              });
+            }
+          })
+          .catch(() => {});
       }
     });
     return () => unsub();
@@ -388,6 +405,9 @@ export const StudentExamPage: React.FC = () => {
             unlockConfig={quiz.unlockConfig}
             userAccommodation={profile?.accessibilityAccommodation}
             unlockingApi={unlocking}
+            optionsPreview={optionsPreview?.options}
+            marksPreview={optionsPreview?.marks}
+            difficultyPreview={optionsPreview?.difficulty}
             onSensorDenied={handleSensorDenied}
             onUnlock={(t) => void handleUnlock(t)}
           />

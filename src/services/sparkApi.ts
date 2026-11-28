@@ -1402,6 +1402,30 @@ export const sparkApi = {
     return { attemptId, assignedSetNumber, questionCount: quiz.questionsPerStudent };
   },
 
+  async loadCurrentQuestionOptions(data: { attemptId: string }) {
+    await getCurrentActor();
+    const attemptSnap = await getDoc(doc(db, 'quizAttempts', data.attemptId));
+    if (!attemptSnap.exists()) throw new Error('Attempt not found.');
+    const attempt = attemptSnap.data() as QuizAttempt;
+    if (['submitted', 'auto_submitted', 'terminated'].includes(attempt.status)) {
+      return { finished: true as const, status: attempt.status };
+    }
+    const idx = attempt.currentQuestionIndex;
+    const itemSnap = await getDoc(doc(db, 'quizSetItems', `${attempt.assignedSetId}_q_${idx}`));
+    if (!itemSnap.exists()) {
+      return { finished: false as const, options: [] as string[], marks: 1, difficulty: 'medium' as DifficultyLevel, topic: 'General' };
+    }
+    const item = itemSnap.data();
+    return {
+      finished: false as const,
+      questionIndex: idx,
+      options: (item.options || []) as string[],
+      marks: Number(item.marks || 1),
+      difficulty: (item.difficulty || 'medium') as DifficultyLevel,
+      topic: String(item.topic || 'General'),
+    };
+  },
+
   async unlockCurrentQuestion(data: {
     attemptId: string;
     unlockTelemetry: {
