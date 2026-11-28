@@ -24,7 +24,6 @@ export const LoginPage: React.FC = () => {
   const [bootName, setBootName] = useState('');
   const [bootEmail, setBootEmail] = useState('');
   const [bootPassword, setBootPassword] = useState('');
-  const [bootSecret, setBootSecret] = useState('');
   const [bootLoading, setBootLoading] = useState(false);
 
   if (isEmulatorMode && (loading || switchingPersona)) {
@@ -75,7 +74,6 @@ export const LoginPage: React.FC = () => {
         displayName: bootName,
         email: bootEmail,
         password: bootPassword,
-        bootstrapSecret: bootSecret || undefined,
       });
       pushToast('Initial administrator created. Signing in...', 'success');
       await signIn(bootEmail, bootPassword);
@@ -242,21 +240,6 @@ export const LoginPage: React.FC = () => {
               required
             />
           </Field>
-          {!isEmulatorMode && (
-            <Field
-              label="Bootstrap Secret"
-              htmlFor="boot-secret"
-              hint="Matches BLACKOUT_BOOTSTRAP_SECRET configured in Cloud Functions."
-            >
-              <Input
-                id="boot-secret"
-                type="password"
-                value={bootSecret}
-                onChange={(e) => setBootSecret(e.target.value)}
-                required
-              />
-            </Field>
-          )}
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => setBootstrapOpen(false)}>
               Cancel

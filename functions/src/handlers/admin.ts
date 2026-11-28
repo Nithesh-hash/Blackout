@@ -8,24 +8,14 @@ const callOpts = { enforceAppCheck: ENFORCE_APP_CHECK };
 
 /**
  * One-time bootstrap for the first Administrator account.
- * Succeeds ONLY when zero admin users exist in Firestore and the bootstrap secret matches (or in emulator).
+ * Succeeds ONLY when zero admin users exist in Firestore.
  */
 export const bootstrapFirstAdmin = onCall(callOpts, async (request) => {
-  const { email, password, displayName, bootstrapSecret } = (request.data || {}) as {
+  const { email, password, displayName } = (request.data || {}) as {
     email?: string;
     password?: string;
     displayName?: string;
-    bootstrapSecret?: string;
   };
-
-  const isEmulator = process.env.FUNCTIONS_EMULATOR === 'true';
-  const expectedSecret = process.env.BLACKOUT_BOOTSTRAP_SECRET;
-
-  if (!isEmulator) {
-    if (!expectedSecret || bootstrapSecret !== expectedSecret) {
-      throw new HttpsError('permission-denied', 'Invalid bootstrap secret.');
-    }
-  }
 
   if (!email || !password || !displayName || password.length < 8) {
     throw new HttpsError(
