@@ -10,6 +10,8 @@
     "test": "vitest run",
     "functions:build": "npm --prefix functions run build",
     "functions:test": "npm --prefix functions test",
+    "server:dev": "npm --prefix server run dev",
+    "server:build": "npm --prefix server run build",
     "emulators": "firebase emulators:start",
     "deploy": "npm run build && npm run functions:build && firebase deploy"
   },

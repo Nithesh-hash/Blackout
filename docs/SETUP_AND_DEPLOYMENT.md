@@ -56,6 +56,21 @@ Copy `.firebaserc.example` to `.firebaserc` and replace `your-firebase-project-i
 5. Open `http://localhost:5173/login`, click **First-time platform setup (Bootstrap Admin)** to create your first Admin account, then provision Faculty, Students, and Classrooms from the Admin Dashboard.
 
 ## 5. Production Deployment
+
+### Option A: Firebase Spark Plan (Free) + Standalone Node Backend (`server/`)
+Use this when you do not want to enable Firebase Blaze billing:
+1. Deploy Firestore Rules, Indexes, and Hosting to Firebase (free Spark plan):
+   ```bash
+   npm run build
+   npx firebase-tools deploy --only firestore:rules,firestore:indexes,hosting
+   ```
+2. In Firebase Console → **Project Settings → Service accounts**, click **Generate new private key** to get your service account JSON.
+3. Deploy `server/` to a free Node host (e.g. Render using the included `render.yaml` Blueprint):
+   - Set `FIREBASE_SERVICE_ACCOUNT_JSON` to the single-line contents of your service account JSON.
+   - Set `CORS_ORIGIN` to `https://<your-project>.web.app,https://<your-project>.firebaseapp.com`.
+4. Set `VITE_API_BASE_URL=https://<your-render-service>.onrender.com` in `.env`, rebuild (`npm run build`), and redeploy Hosting (`npx firebase-tools deploy --only hosting`).
+
+### Option B: All-in-Firebase (Blaze Plan)
 ```bash
 npm run build
 npm run functions:build

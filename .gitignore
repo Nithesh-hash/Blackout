@@ -5,6 +5,10 @@ dist
 functions/node_modules
 functions/lib
 functions/.env
+server/node_modules
+server/dist
+server/.env
+server/serviceAccountKey.json
 .firebaserc
 *.log
 *.tsbuildinfo

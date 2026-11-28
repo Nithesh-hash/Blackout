@@ -1,5 +1,5 @@
 import { httpsCallable } from 'firebase/functions';
-import { functions } from '../config/firebase';
+import { auth, functions } from '../config/firebase';
 import {
   DifficultyLevel,
   IncidentType,
@@ -20,7 +20,29 @@ export function getFriendlyErrorMessage(err: unknown): string {
   return 'An unexpected error occurred. Please try again.';
 }
 
+const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+
 async function callFn<Req, Res>(name: string, payload: Req): Promise<Res> {
+  if (apiBaseUrl) {
+    const idToken = auth?.currentUser ? await auth.currentUser.getIdToken() : null;
+    const response = await fetch(`${apiBaseUrl}/api/${name}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+      },
+      body: JSON.stringify(payload ?? {}),
+    });
+    const body = (await response.json().catch(() => ({}))) as {
+      result?: Res;
+      error?: { code?: string; message?: string };
+    };
+    if (!response.ok) {
+      throw new Error(body.error?.message || `Request failed (${response.status})`);
+    }
+    return body.result as Res;
+  }
+
   if (!functions) {
     throw new Error('Firebase is not configured. Add environment variables in .env.');
   }
