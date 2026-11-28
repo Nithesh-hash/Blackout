@@ -413,15 +413,14 @@ export const sparkApi = {
     const actor = await getCurrentActor();
     if (actor.role !== 'admin') throw new Error('Admin access required.');
     const ref = data.id ? doc(db, 'classrooms', data.id) : doc(collection(db, 'classrooms'));
-    const snap = await getDoc(ref);
 
-    if (snap.exists()) {
+    if (data.id) {
       await updateDoc(ref, {
         name: data.name.trim(),
         code: data.code.trim().toUpperCase(),
         department: data.department?.trim() || '',
         semester: data.semester?.trim() || '',
-        maxCapacity: Number(data.maxCapacity ?? 80),
+        maxCapacity: Number(data.maxCapacity ?? 70),
         status: data.status === 'archived' ? 'archived' : 'active',
         updatedAt: serverTimestamp(),
       });
@@ -571,8 +570,7 @@ export const sparkApi = {
   }) {
     const actor = await getCurrentActor();
     const ref = data.id ? doc(db, 'questionBanks', data.id) : doc(collection(db, 'questionBanks'));
-    const snap = await getDoc(ref);
-    if (snap.exists()) {
+    if (data.id) {
       await updateDoc(ref, {
         title: data.title.trim(),
         classroomId: data.classroomId,
@@ -612,7 +610,6 @@ export const sparkApi = {
     if (cleanedOptions.length < 4) throw new Error('At least 4 non-empty options are required.');
 
     const qRef = data.id ? doc(db, 'quizQuestions', data.id) : doc(collection(db, 'quizQuestions'));
-    const snap = await getDoc(qRef);
     const bankSnap = await getDoc(doc(db, 'questionBanks', data.bankId));
     if (!bankSnap.exists()) throw new Error('Question bank not found.');
 
@@ -630,7 +627,7 @@ export const sparkApi = {
       updatedAt: serverTimestamp(),
     };
 
-    if (snap.exists()) {
+    if (data.id) {
       await updateDoc(qRef, payload);
     } else {
       const batch = writeBatch(db);
@@ -751,7 +748,7 @@ export const sparkApi = {
     }
 
     const ref = data.id ? doc(db, 'quizzes', data.id) : doc(collection(db, 'quizzes'));
-    const existing = await getDoc(ref);
+    const existing = data.id ? await getDoc(ref) : null;
     const payload = {
       id: ref.id,
       title: data.title.trim(),
@@ -767,13 +764,13 @@ export const sparkApi = {
       autoSubmitOnExpiry: data.autoSubmitOnExpiry,
       eligibilityMode,
       eligibleStudentIds,
-      resultsPublished: existing.exists() ? Boolean(existing.data().resultsPublished) : false,
+      resultsPublished: existing?.exists() ? Boolean(existing.data().resultsPublished) : false,
       unlockConfig: data.unlockConfig,
       status: 'ready',
       updatedAt: serverTimestamp(),
     };
 
-    if (existing.exists()) await updateDoc(ref, payload);
+    if (existing?.exists()) await updateDoc(ref, payload);
     else await setDoc(ref, { ...payload, createdAt: serverTimestamp() });
     return { id: ref.id };
   },

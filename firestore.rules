@@ -225,7 +225,11 @@ service cloud.firestore {
 
     // Student attempts: forward-only index progression enforced in rules
     match /quizAttempts/{attemptId} {
-      allow read: if isAdmin()
+      allow get: if (resource == null && isActiveUser())
+        || isAdmin()
+        || (isFaculty() && resource.data.facultyId == request.auth.uid)
+        || (isStudent() && resource.data.studentId == request.auth.uid);
+      allow list: if isAdmin()
         || (isFaculty() && resource.data.facultyId == request.auth.uid)
         || (isStudent() && resource.data.studentId == request.auth.uid);
       allow create: if isStudent()
@@ -250,7 +254,11 @@ service cloud.firestore {
 
     // Unlocked attempt questions
     match /attemptQuestions/{aqId} {
-      allow read: if isAdmin()
+      allow get: if (resource == null && isActiveUser())
+        || isAdmin()
+        || (isStudent() && resource.data.studentId == request.auth.uid)
+        || (isFaculty() && get(/databases/$(database)/documents/quizAttempts/$(resource.data.attemptId)).data.facultyId == request.auth.uid);
+      allow list: if isAdmin()
         || (isStudent() && resource.data.studentId == request.auth.uid)
         || (isFaculty() && get(/databases/$(database)/documents/quizAttempts/$(resource.data.attemptId)).data.facultyId == request.auth.uid);
       allow create: if isStudent()
@@ -286,7 +294,11 @@ service cloud.firestore {
 
     // Final results: faculty/admin write; student reads only when published
     match /results/{attemptId} {
-      allow read: if isAdmin()
+      allow get: if (resource == null && isActiveUser())
+        || isAdmin()
+        || (isFaculty() && resource.data.facultyId == request.auth.uid)
+        || (isStudent() && resource.data.studentId == request.auth.uid && resource.data.resultPublished == true);
+      allow list: if isAdmin()
         || (isFaculty() && resource.data.facultyId == request.auth.uid)
         || (isStudent() && resource.data.studentId == request.auth.uid && resource.data.resultPublished == true);
       allow create, update: if isAdmin()
