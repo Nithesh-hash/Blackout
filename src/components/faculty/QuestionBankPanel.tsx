@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { Plus, Upload, Trash2, Edit2, BookOpen } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { Plus, Upload, Trash2, Edit2, BookOpen, Eye } from 'lucide-react';
+import { db } from '../../config/firebase';
 import { Classroom, DifficultyLevel, QuestionBank, QuestionItem } from '../../types/models';
 import { api, getFriendlyErrorMessage } from '../../services/api';
 import { Card, Badge } from '../ui/Card';
@@ -12,6 +14,16 @@ import { useToast } from '../ui/Toast';
 interface QuestionBankPanelProps {
   classrooms: Classroom[];
   banks: QuestionBank[];
+}
+
+interface ParsedBulkQuestion {
+  prompt: string;
+  options: string[];
+  correctOptionIndex: number;
+  explanation?: string;
+  marks?: number;
+  difficulty?: DifficultyLevel;
+  topic?: string;
 }
 
 export const QuestionBankPanel: React.FC<QuestionBankPanelProps> = ({ classrooms, banks }) => {
@@ -40,10 +52,11 @@ export const QuestionBankPanel: React.FC<QuestionBankPanelProps> = ({ classrooms
   const [explanation, setExplanation] = useState('');
   const [savingQ, setSavingQ] = useState(false);
 
-  // Bulk import modal
+  // Bulk import modal + preview
   const [bulkModal, setBulkModal] = useState(false);
   const [bulkText, setBulkText] = useState('');
   const [bulkSaving, setBulkSaving] = useState(false);
+  const [clearingBank, setClearingBank] = useState(false);
 
   useEffect(() => {
     if (!selectedBankId && banks.length > 0) {
@@ -51,28 +64,72 @@ export const QuestionBankPanel: React.FC<QuestionBankPanelProps> = ({ classrooms
     }
   }, [banks, selectedBankId]);
 
-  const loadQuestions = async (bankId: string) => {
-    if (!bankId) return;
-    setLoadingQuestions(true);
-    try {
-      const res = await api.getBankQuestionsForFaculty({ bankId });
-      setQuestions(res.questions || []);
-    } catch (err) {
-      pushToast(getFriendlyErrorMessage(err), 'error');
-    } finally {
-      setLoadingQuestions(false);
-    }
-  };
+  const selectedBank = banks.find((b) => b.id === selectedBankId) || null;
 
   useEffect(() => {
-    if (selectedBankId) {
-      loadQuestions(selectedBankId);
-    } else {
+    if (!selectedBank) {
       setQuestions([]);
+      return;
     }
-  }, [selectedBankId]);
+    setLoadingQuestions(true);
+    const q = query(
+      collection(db, 'quizQuestions'),
+      where('bankId', '==', selectedBank.id),
+      where('facultyId', '==', selectedBank.facultyId)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setQuestions(snap.docs.map((d) => d.data() as QuestionItem));
+        setLoadingQuestions(false);
+      },
+      (err) => {
+        pushToast(getFriendlyErrorMessage(err), 'error');
+        setLoadingQuestions(false);
+      }
+    );
+    return () => unsub();
+  }, [selectedBank?.id, selectedBank?.facultyId]);
 
-  const selectedBank = banks.find((b) => b.id === selectedBankId) || null;
+  const parsedBulkPreview = useMemo<{
+    valid: boolean;
+    items: ParsedBulkQuestion[];
+    error?: string;
+  }>(() => {
+    const raw = bulkText.trim();
+    if (!raw) return { valid: false, items: [] };
+    try {
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) {
+        return { valid: false, items: [], error: 'JSON root must be an array [...]' };
+      }
+      for (let i = 0; i < parsed.length; i++) {
+        const item = parsed[i];
+        if (!item?.prompt || !Array.isArray(item.options) || item.options.length < 4) {
+          return {
+            valid: false,
+            items: [],
+            error: `Item #${i + 1} needs a prompt and at least 4 options.`,
+          };
+        }
+        const cIdx = Number(item.correctOptionIndex);
+        if (!Number.isInteger(cIdx) || cIdx < 0 || cIdx >= item.options.length) {
+          return {
+            valid: false,
+            items: [],
+            error: `Item #${i + 1} has invalid correctOptionIndex.`,
+          };
+        }
+      }
+      return { valid: true, items: parsed as ParsedBulkQuestion[] };
+    } catch (err) {
+      return {
+        valid: false,
+        items: [],
+        error: err instanceof Error ? err.message : 'Invalid JSON',
+      };
+    }
+  }, [bulkText]);
 
   const handleSaveBank = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -136,7 +193,6 @@ export const QuestionBankPanel: React.FC<QuestionBankPanelProps> = ({ classrooms
       });
       pushToast(editingQ ? 'Question updated.' : 'Question added.', 'success');
       setQModal(false);
-      await loadQuestions(selectedBankId);
     } catch (err) {
       pushToast(getFriendlyErrorMessage(err), 'error');
     } finally {
@@ -148,24 +204,36 @@ export const QuestionBankPanel: React.FC<QuestionBankPanelProps> = ({ classrooms
     try {
       await api.deleteQuestion({ questionId });
       pushToast('Question deleted.', 'success');
-      await loadQuestions(selectedBankId);
     } catch (err) {
       pushToast(getFriendlyErrorMessage(err), 'error');
     }
   };
 
+  const handleClearBank = async () => {
+    if (!selectedBank) return;
+    setClearingBank(true);
+    try {
+      const res = await api.clearQuestionBank({ bankId: selectedBank.id });
+      pushToast(`Removed ${res.deleted} questions from "${selectedBank.title}".`, 'success');
+    } catch (err) {
+      pushToast(getFriendlyErrorMessage(err), 'error');
+    } finally {
+      setClearingBank(false);
+    }
+  };
+
   const handleBulkImport = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedBankId) return;
+    if (!selectedBankId || !parsedBulkPreview.valid) return;
     setBulkSaving(true);
     try {
-      const parsed = JSON.parse(bulkText);
-      if (!Array.isArray(parsed)) throw new Error('JSON must be an array of question objects.');
-      const res = await api.bulkImportQuestions({ bankId: selectedBankId, questions: parsed });
+      const res = await api.bulkImportQuestions({
+        bankId: selectedBankId,
+        questions: parsedBulkPreview.items,
+      });
       pushToast(`Imported ${res.imported} questions.`, 'success');
       setBulkModal(false);
       setBulkText('');
-      await loadQuestions(selectedBankId);
     } catch (err) {
       pushToast(getFriendlyErrorMessage(err), 'error');
     } finally {
@@ -249,10 +317,22 @@ export const QuestionBankPanel: React.FC<QuestionBankPanelProps> = ({ classrooms
               <div>
                 <h3 className="text-base font-semibold text-slate-900">{selectedBank.title}</h3>
                 <p className="text-xs text-slate-500">
-                  {questions.length} questions · Answer keys remain hidden from student clients
+                  {questions.length} questions previewed · Answer keys remain hidden from students
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
+                {questions.length > 0 && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-rose-600 hover:bg-rose-50"
+                    loading={clearingBank}
+                    onClick={() => void handleClearBank()}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Clear All ({questions.length})
+                  </Button>
+                )}
                 <Button variant="outline" size="sm" onClick={() => setBulkModal(true)}>
                   <Upload className="h-3.5 w-3.5" />
                   Bulk Import JSON
@@ -266,12 +346,12 @@ export const QuestionBankPanel: React.FC<QuestionBankPanelProps> = ({ classrooms
 
             {loadingQuestions ? (
               <Card>
-                <p className="text-sm text-slate-500">Loading questions...</p>
+                <p className="text-sm text-slate-500">Loading questions preview...</p>
               </Card>
             ) : questions.length === 0 ? (
               <EmptyState
                 title="Bank is empty"
-                description="Add at least enough questions to support unique sets for every enrolled student."
+                description="Add questions individually or use Bulk Import JSON with live preview."
                 action={<Button onClick={openAddQ}>Add First Question</Button>}
               />
             ) : (
@@ -325,7 +405,7 @@ export const QuestionBankPanel: React.FC<QuestionBankPanelProps> = ({ classrooms
                           variant="ghost"
                           size="sm"
                           className="text-rose-600"
-                          onClick={() => handleDeleteQ(q.id)}
+                          onClick={() => void handleDeleteQ(q.id)}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -351,7 +431,7 @@ export const QuestionBankPanel: React.FC<QuestionBankPanelProps> = ({ classrooms
             >
               {classrooms.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.code} — {c.name}
+                  {c.code} — Room {c.name}
                 </option>
               ))}
             </Select>
@@ -513,29 +593,70 @@ export const QuestionBankPanel: React.FC<QuestionBankPanelProps> = ({ classrooms
         </form>
       </Modal>
 
-      {/* Bulk Import Modal */}
+      {/* Bulk Import Modal with Live Preview */}
       <Modal
         open={bulkModal}
         onClose={() => setBulkModal(false)}
-        title="Bulk Import Questions (JSON)"
-        description="Paste an array of MCQ objects with prompt, options (4+), correctOptionIndex, difficulty, topic, and marks."
-        maxWidth="lg"
+        title="Bulk Import Questions (JSON + Preview)"
+        description="Paste an array of MCQ objects and verify the live preview below before importing."
+        maxWidth="xl"
       >
         <form onSubmit={handleBulkImport} className="space-y-4">
           <Textarea
-            rows={10}
+            rows={7}
             className="font-mono text-xs"
             value={bulkText}
             onChange={(e) => setBulkText(e.target.value)}
             placeholder={`[\n  {\n    "prompt": "Which property guarantees data has not been altered in transit?",\n    "options": ["Confidentiality", "Integrity", "Availability", "Non-repudiation"],\n    "correctOptionIndex": 1,\n    "difficulty": "easy",\n    "topic": "Security Basics",\n    "marks": 1\n  }\n]`}
             required
           />
+
+          {parsedBulkPreview.error && (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+              {parsedBulkPreview.error}
+            </div>
+          )}
+
+          {parsedBulkPreview.valid && (
+            <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-800">
+                <span className="inline-flex items-center gap-1.5">
+                  <Eye className="h-3.5 w-3.5" />
+                  Preview ({parsedBulkPreview.items.length} questions ready to import)
+                </span>
+                <span className="text-slate-500">
+                  Total after import: {questions.length + parsedBulkPreview.items.length}
+                </span>
+              </div>
+              <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                {parsedBulkPreview.items.map((item, i) => (
+                  <div
+                    key={i}
+                    className="rounded-md border border-slate-200 bg-white p-2.5 text-xs"
+                  >
+                    <p className="font-medium text-slate-900">
+                      #{i + 1}. {item.prompt}
+                    </p>
+                    <p className="mt-1 text-emerald-700">
+                      Correct: {String.fromCharCode(65 + item.correctOptionIndex)}.{' '}
+                      {item.options[item.correctOptionIndex]} ·{' '}
+                      <span className="text-slate-500">
+                        {item.difficulty || 'medium'} · {item.topic || 'General'} ·{' '}
+                        {item.marks || 1}m
+                      </span>
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setBulkModal(false)}>
               Cancel
             </Button>
-            <Button type="submit" loading={bulkSaving}>
-              Import Questions
+            <Button type="submit" loading={bulkSaving} disabled={!parsedBulkPreview.valid}>
+              Import {parsedBulkPreview.valid ? `${parsedBulkPreview.items.length} ` : ''}Questions
             </Button>
           </div>
         </form>

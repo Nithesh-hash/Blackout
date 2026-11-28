@@ -708,8 +708,40 @@ export const sparkApi = {
   },
 
   async getBankQuestionsForFaculty(data: { bankId: string }) {
-    const snap = await getDocs(query(collection(db, 'quizQuestions'), where('bankId', '==', data.bankId)));
+    const actor = await getCurrentActor();
+    const q =
+      actor.role === 'admin'
+        ? query(collection(db, 'quizQuestions'), where('bankId', '==', data.bankId))
+        : query(
+            collection(db, 'quizQuestions'),
+            where('bankId', '==', data.bankId),
+            where('facultyId', '==', actor.uid)
+          );
+    const snap = await getDocs(q);
     return { questions: snap.docs.map((d) => d.data() as QuestionItem) };
+  },
+
+  async clearQuestionBank(data: { bankId: string }) {
+    const actor = await getCurrentActor();
+    const q =
+      actor.role === 'admin'
+        ? query(collection(db, 'quizQuestions'), where('bankId', '==', data.bankId))
+        : query(
+            collection(db, 'quizQuestions'),
+            where('bankId', '==', data.bankId),
+            where('facultyId', '==', actor.uid)
+          );
+    const snap = await getDocs(q);
+    for (let i = 0; i < snap.docs.length; i += 400) {
+      const b = writeBatch(db);
+      snap.docs.slice(i, i + 400).forEach((d) => b.delete(d.ref));
+      await b.commit();
+    }
+    await updateDoc(doc(db, 'questionBanks', data.bankId), {
+      questionCount: 0,
+      updatedAt: serverTimestamp(),
+    });
+    return { deleted: snap.size };
   },
 
   async upsertQuiz(data: {
@@ -733,7 +765,15 @@ export const sparkApi = {
     };
   }) {
     const actor = await getCurrentActor();
-    const qSnap = await getDocs(query(collection(db, 'quizQuestions'), where('bankId', '==', data.bankId)));
+    const qQuery =
+      actor.role === 'admin'
+        ? query(collection(db, 'quizQuestions'), where('bankId', '==', data.bankId))
+        : query(
+            collection(db, 'quizQuestions'),
+            where('bankId', '==', data.bankId),
+            where('facultyId', '==', actor.uid)
+          );
+    const qSnap = await getDocs(qQuery);
     const questions = qSnap.docs.map((d) => d.data() as QuestionItem);
     if (questions.length < data.questionsPerStudent) {
       throw new Error(`Bank has ${questions.length} questions, fewer than ${data.questionsPerStudent}.`);
@@ -817,7 +857,15 @@ export const sparkApi = {
         ? eligibleStudentIds.length
         : (classroom.studentIds?.length ?? 0);
 
-    const qSnap = await getDocs(query(collection(db, 'quizQuestions'), where('bankId', '==', quiz.bankId)));
+    const qQuery =
+      actor.role === 'admin'
+        ? query(collection(db, 'quizQuestions'), where('bankId', '==', quiz.bankId))
+        : query(
+            collection(db, 'quizQuestions'),
+            where('bankId', '==', quiz.bankId),
+            where('facultyId', '==', quiz.facultyId || actor.uid)
+          );
+    const qSnap = await getDocs(qQuery);
     const engineInputs = qSnap.docs.map((d) => d.data() as QuestionItem);
 
     const engineResult = generateValidatedQuizSets(engineInputs, {

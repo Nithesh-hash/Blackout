@@ -33,6 +33,14 @@
       ]
     },
     {
+      "collectionGroup": "quizQuestions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "bankId", "order": "ASCENDING" },
+        { "fieldPath": "facultyId", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "quizSets",
       "queryScope": "COLLECTION",
       "fields": [
