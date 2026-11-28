@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { Clock, CheckCircle2, ArrowRight, SkipForward, AlertTriangle } from 'lucide-react';
+import { Clock, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
 import { db } from '../../config/firebase';
 import { useAuth } from '../../contexts/AuthContext';
 import { api, getFriendlyErrorMessage } from '../../services/api';
@@ -13,7 +13,7 @@ import {
   UnlockedQuestionPayload,
 } from '../../types/models';
 import { Button } from '../../components/ui/Button';
-import { Card, Badge } from '../../components/ui/Card';
+import { Card } from '../../components/ui/Card';
 import { DevRoleSwitcherBar } from '../../components/layout/AppShell';
 import { QuestionUnlockGate } from '../../components/student/QuestionUnlockGate';
 import { useToast } from '../../components/ui/Toast';
@@ -29,6 +29,7 @@ export const StudentExamPage: React.FC = () => {
   const [session, setSession] = useState<QuizSession | null>(null);
   const [result, setResult] = useState<ExamResult | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showInstructions, setShowInstructions] = useState(true);
 
   const [unlockedPayload, setUnlockedPayload] = useState<UnlockedQuestionPayload | null>(null);
   const [optionsPreview, setOptionsPreview] = useState<{
@@ -77,11 +78,10 @@ export const StudentExamPage: React.FC = () => {
     return () => unsub();
   }, [attempt?.id, attempt?.resultPublished]);
 
-  // Check if current question was already unlocked before a refresh
+  // Load options immediately for current question; keep prompt masked until live hold + tilt
   useEffect(() => {
     if (!attempt || !attemptId) return;
     if (['submitted', 'auto_submitted', 'terminated'].includes(attempt.status)) return;
-    if (unlockedPayload?.questionIndex === attempt.currentQuestionIndex) return;
 
     const aqId = `${attemptId}_q_${attempt.currentQuestionIndex}`;
     const unsub = onSnapshot(doc(db, 'attemptQuestions', aqId), (snap) => {
@@ -181,7 +181,6 @@ export const StudentExamPage: React.FC = () => {
       }
     };
 
-    // Discourage browser Back button navigation during active exam
     window.history.pushState(null, '', window.location.href);
     const onPopState = () => {
       window.history.pushState(null, '', window.location.href);
@@ -203,7 +202,7 @@ export const StudentExamPage: React.FC = () => {
     };
   }, [attemptId, attempt?.status, pushToast]);
 
-  const handleUnlock = useCallback(
+  const handleRequestPrompt = useCallback(
     async (telemetry: {
       mode: 'sensor' | 'accessibility_fallback';
       measuredBetaDeg?: number;
@@ -227,7 +226,6 @@ export const StudentExamPage: React.FC = () => {
         });
         if (!res.finished) {
           setUnlockedPayload(res);
-          setSelectedOption(null);
         }
       } catch (err) {
         pushToast(getFriendlyErrorMessage(err), 'error');
@@ -258,7 +256,7 @@ export const StudentExamPage: React.FC = () => {
   const handleQuestionAction = async (action: 'answer' | 'skip') => {
     if (!attemptId || !attempt) return;
     if (action === 'answer' && selectedOption === null) {
-      pushToast('Select an answer option or choose Skip Question.', 'info');
+      pushToast('Select an answer option or choose Skip.', 'info');
       return;
     }
 
@@ -271,6 +269,7 @@ export const StudentExamPage: React.FC = () => {
         selectedOptionIndex: action === 'answer' ? selectedOption! : undefined,
       });
       setUnlockedPayload(null);
+      setOptionsPreview(null);
       setSelectedOption(null);
       if (res.finished) {
         pushToast('Quiz submitted successfully.', 'success');
@@ -308,11 +307,15 @@ export const StudentExamPage: React.FC = () => {
   };
 
   const isFinished = ['submitted', 'auto_submitted', 'terminated'].includes(attempt.status);
+  const currentOptions = unlockedPayload?.question?.options || optionsPreview?.options || [];
+  const currentMarks = unlockedPayload?.question?.marks ?? optionsPreview?.marks ?? 1;
+  const currentDifficulty = unlockedPayload?.question?.difficulty ?? optionsPreview?.difficulty ?? '';
+  const minTilt = quiz.unlockConfig.tiltTargetDeg - quiz.unlockConfig.tiltToleranceDeg;
+  const maxTilt = quiz.unlockConfig.tiltTargetDeg + quiz.unlockConfig.tiltToleranceDeg;
 
   return (
     <div className="min-h-screen bg-slate-50">
       <DevRoleSwitcherBar />
-      {/* Minimal Distraction-Free Header */}
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white px-4 py-3">
         <div className="mx-auto flex max-w-xl items-center justify-between gap-2">
           <div className="min-w-0">
@@ -336,9 +339,9 @@ export const StudentExamPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="mx-auto max-w-xl px-4 py-4">
+      <main className="mx-auto max-w-xl px-4 py-3">
         {session?.status === 'paused' && !isFinished && (
-          <Card className="mb-4 border-amber-200 bg-amber-50">
+          <Card className="mb-3 border-amber-200 bg-amber-50">
             <div className="flex items-center gap-2 text-xs font-medium text-amber-900">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>This examination session is paused by faculty. Wait for resume.</span>
@@ -398,102 +401,76 @@ export const StudentExamPage: React.FC = () => {
               Return to Student Dashboard
             </Button>
           </Card>
-        ) : !unlockedPayload?.question ? (
+        ) : showInstructions && attempt.status === 'verified' ? (
+          <Card className="mt-4 space-y-4">
+            <div className="flex items-center gap-2 text-slate-900">
+              <Info className="h-5 w-5" />
+              <h1 className="text-base font-semibold">Exam Instructions</h1>
+            </div>
+            <ul className="space-y-2 text-xs leading-relaxed text-slate-600">
+              <li>
+                • Answer options are visible by default. To read each question prompt, hold{' '}
+                <strong className="text-slate-900">both bottom pads</strong> simultaneously while
+                tilting your phone between{' '}
+                <strong className="text-slate-900">
+                  {minTilt}° and {maxTilt}°
+                </strong>
+                .
+              </li>
+              <li>
+                • Release either pad to black out the prompt and tap your answer choice, then tap{' '}
+                <strong className="text-slate-900">Submit & Next</strong> or{' '}
+                <strong className="text-slate-900">Skip</strong>.
+              </li>
+              <li>
+                • You cannot go back to previous questions. Leaving the page or switching tabs is
+                logged for faculty review.
+              </li>
+            </ul>
+            <Button
+              className="w-full"
+              size="lg"
+              onClick={async () => {
+                const ctor = (
+                  window as unknown as {
+                    DeviceOrientationEvent?: {
+                      requestPermission?: () => Promise<'granted' | 'denied'>;
+                    };
+                  }
+                ).DeviceOrientationEvent;
+                if (typeof ctor?.requestPermission === 'function') {
+                  try {
+                    await ctor.requestPermission();
+                  } catch {
+                    // Handled cleanly inside QuestionUnlockGate
+                  }
+                }
+                setShowInstructions(false);
+              }}
+            >
+              Start Questions ({attempt.questionCount})
+            </Button>
+          </Card>
+        ) : (
           <QuestionUnlockGate
             questionNumber={attempt.currentQuestionIndex + 1}
             totalQuestions={attempt.questionCount}
             unlockConfig={quiz.unlockConfig}
             userAccommodation={profile?.accessibilityAccommodation}
+            unlockedPrompt={unlockedPayload?.question?.prompt ?? null}
             unlockingApi={unlocking}
-            optionsPreview={optionsPreview?.options}
-            marksPreview={optionsPreview?.marks}
-            difficultyPreview={optionsPreview?.difficulty}
+            options={currentOptions}
+            marks={currentMarks}
+            difficulty={currentDifficulty}
+            selectedOption={selectedOption}
+            onSelectOption={setSelectedOption}
+            submittingAction={submittingAction}
+            sessionPaused={session?.status === 'paused'}
+            onSkip={() => void handleQuestionAction('skip')}
+            onSubmitAnswer={() => void handleQuestionAction('answer')}
             onSensorDenied={handleSensorDenied}
-            onUnlock={(t) => void handleUnlock(t)}
+            onRequestPrompt={(t) => void handleRequestPrompt(t)}
           />
-        ) : (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <Badge tone="neutral">
-                Question {attempt.currentQuestionIndex + 1} of {attempt.questionCount}
-              </Badge>
-              <div className="flex items-center gap-2">
-                <Badge tone="info" className="capitalize">
-                  {unlockedPayload.question.difficulty}
-                </Badge>
-                <span className="text-xs font-medium text-slate-500">
-                  {unlockedPayload.question.marks}{' '}
-                  {unlockedPayload.question.marks === 1 ? 'mark' : 'marks'}
-                </span>
-              </div>
-            </div>
-
-            <Card className="space-y-5">
-              <p className="text-base font-medium leading-relaxed text-slate-900">
-                {unlockedPayload.question.prompt}
-              </p>
-
-              <div className="space-y-2.5" role="radiogroup" aria-label="Answer options">
-                {unlockedPayload.question.options.map((opt, idx) => {
-                  const selected = selectedOption === idx;
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => setSelectedOption(idx)}
-                      className={`flex min-h-[52px] w-full items-start gap-3 rounded-xl border p-3.5 text-left text-sm transition-colors ${
-                        selected
-                          ? 'border-slate-900 bg-slate-900 text-white'
-                          : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
-                      }`}
-                    >
-                      <span
-                        className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold ${
-                          selected
-                            ? 'border-white bg-white text-slate-900'
-                            : 'border-slate-300 text-slate-600'
-                        }`}
-                      >
-                        {String.fromCharCode(65 + idx)}
-                      </span>
-                      <span className="flex-1 leading-snug">{opt}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </Card>
-
-            <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-500">
-              You cannot return to this question after answering or skipping.
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 pt-1">
-              <Button
-                type="button"
-                variant="outline"
-                size="lg"
-                disabled={submittingAction || session?.status === 'paused'}
-                onClick={() => void handleQuestionAction('skip')}
-              >
-                <SkipForward className="h-4 w-4" />
-                Skip
-              </Button>
-              <Button
-                type="button"
-                size="lg"
-                loading={submittingAction}
-                disabled={selectedOption === null || session?.status === 'paused'}
-                onClick={() => void handleQuestionAction('answer')}
-              >
-                {attempt.currentQuestionIndex + 1 >= attempt.questionCount
-                  ? 'Submit Exam'
-                  : 'Submit & Next'}
-                <ArrowRight className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
         )}
       </main>
     </div>

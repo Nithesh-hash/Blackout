@@ -1566,7 +1566,7 @@ export const sparkApi = {
     const isLast = data.questionIndex + 1 >= attempt.questionCount;
 
     await runTransaction(db, async (tx) => {
-      const fresh = await tx.get(attemptRef);
+      const [fresh, aqSnap] = await Promise.all([tx.get(attemptRef), tx.get(aqRef)]);
       const freshData = fresh.data() as QuizAttempt;
       if (freshData.currentQuestionIndex !== data.questionIndex) {
         throw new Error('Concurrent submission detected.');
@@ -1584,11 +1584,24 @@ export const sparkApi = {
         selectedOptionIndex: chosenIdx,
         answeredAt: serverTimestamp(),
       });
-      tx.update(aqRef, {
-        action: data.action,
-        selectedOptionIndex: chosenIdx,
-        answeredAt: serverTimestamp(),
-      });
+      if (aqSnap.exists()) {
+        tx.update(aqRef, {
+          action: data.action,
+          selectedOptionIndex: chosenIdx,
+          answeredAt: serverTimestamp(),
+        });
+      } else {
+        tx.set(aqRef, {
+          id: `${data.attemptId}_q_${data.questionIndex}`,
+          attemptId: data.attemptId,
+          studentId: actor.uid,
+          sessionId: attempt.sessionId,
+          questionIndex: data.questionIndex,
+          action: data.action,
+          selectedOptionIndex: chosenIdx,
+          answeredAt: serverTimestamp(),
+        });
+      }
       tx.update(attemptRef, {
         currentQuestionIndex: data.questionIndex + 1,
         answeredCount:
