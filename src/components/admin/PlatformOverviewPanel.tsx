@@ -39,9 +39,9 @@ export const PlatformOverviewPanel: React.FC<PlatformOverviewPanelProps> = ({
   const [defaultQuizDuration, setDefaultQuizDuration] = useState(
     settings?.defaultQuizDurationMinutes ?? 20
   );
-  const [tiltTarget, setTiltTarget] = useState(settings?.defaultTiltTargetDeg ?? 25);
-  const [tiltTol, setTiltTol] = useState(settings?.defaultTiltToleranceDeg ?? 10);
-  const [holdMs, setHoldMs] = useState(settings?.defaultHoldDurationMs ?? 2000);
+  const [tiltTarget, setTiltTarget] = useState(settings?.defaultTiltTargetDeg ?? 30);
+  const [tiltTol, setTiltTol] = useState(settings?.defaultTiltToleranceDeg ?? 20);
+  const [holdMs, setHoldMs] = useState(settings?.defaultHoldDurationMs ?? 0);
   const [maxDuration, setMaxDuration] = useState(settings?.maxSessionDurationMinutes ?? 180);
   const [allowFallback, setAllowFallback] = useState(settings?.allowAccessibilityFallback ?? true);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -50,9 +50,9 @@ export const PlatformOverviewPanel: React.FC<PlatformOverviewPanelProps> = ({
     if (!settings) return;
     setQrTtl(settings.defaultQrTtlSeconds ?? 120);
     setDefaultQuizDuration(settings.defaultQuizDurationMinutes ?? 20);
-    setTiltTarget(settings.defaultTiltTargetDeg ?? 25);
-    setTiltTol(settings.defaultTiltToleranceDeg ?? 10);
-    setHoldMs(settings.defaultHoldDurationMs ?? 2000);
+    setTiltTarget(settings.defaultTiltTargetDeg ?? 30);
+    setTiltTol(settings.defaultTiltToleranceDeg ?? 20);
+    setHoldMs(settings.defaultHoldDurationMs ?? 0);
     setMaxDuration(settings.maxSessionDurationMinutes ?? 180);
     setAllowFallback(settings.allowAccessibilityFallback ?? true);
   }, [settings]);

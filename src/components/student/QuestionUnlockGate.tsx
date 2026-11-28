@@ -89,7 +89,6 @@ export const QuestionUnlockGate: React.FC<QuestionUnlockGateProps> = ({
 
   const isConditionMet = leftHeld && rightHeld && tiltOk;
 
-  // Trigger prompt fetch immediately when both fingers are held and tilt is in range (0ms wait)
   useEffect(() => {
     if (!isConditionMet || unlockedPrompt || unlockingApi) return;
     if (requestedForQuestionRef.current === questionNumber) return;
@@ -103,7 +102,14 @@ export const QuestionUnlockGate: React.FC<QuestionUnlockGateProps> = ({
 
   const minAngle = unlockConfig.tiltTargetDeg - unlockConfig.tiltToleranceDeg;
   const maxAngle = unlockConfig.tiltTargetDeg + unlockConfig.tiltToleranceDeg;
-  const showQuestion = Boolean(isConditionMet && unlockedPrompt);
+  const clampedGauge = Math.max(0, Math.min(90, beta ?? 0));
+
+  const getTiltGuidance = () => {
+    if (beta === null) return hasSensorData ? 'Reading tilt...' : 'Waiting for tilt sensor...';
+    if (beta < minAngle) return `Tilt up ↑ (${beta}° · need ${minAngle}°–${maxAngle}°)`;
+    if (beta > maxAngle) return `Tilt flatter ↓ (${beta}° · need ${minAngle}°–${maxAngle}°)`;
+    return `Tilt OK (${beta}°)`;
+  };
 
   return (
     <div className="flex min-h-[calc(100dvh-5.25rem)] flex-col justify-between gap-3 pb-2">
@@ -127,7 +133,7 @@ export const QuestionUnlockGate: React.FC<QuestionUnlockGateProps> = ({
 
         <Card className="space-y-4 border-slate-200 bg-white">
           {/* Question Prompt: Revealed ONLY while holding both bottom pads + proper tilt */}
-          {showQuestion ? (
+          {isConditionMet && unlockedPrompt ? (
             <p className="text-base font-medium leading-relaxed text-slate-900">
               {unlockedPrompt}
             </p>
@@ -138,7 +144,9 @@ export const QuestionUnlockGate: React.FC<QuestionUnlockGateProps> = ({
                 <span>
                   {unlockingApi && isConditionMet
                     ? 'Loading question...'
-                    : 'Hold both bottom pads & tilt phone to view question'}
+                    : leftHeld && rightHeld && !tiltOk
+                      ? getTiltGuidance()
+                      : 'Hold both bottom pads & tilt phone to view question'}
                 </span>
               </div>
               <div
@@ -213,43 +221,85 @@ export const QuestionUnlockGate: React.FC<QuestionUnlockGateProps> = ({
         </Card>
       </div>
 
-      {/* Bottom Control Dock: Compact Condition Status + Ergonomic Dual Hold Pads */}
+      {/* Bottom Control Dock: Mini Tilt Bar + Directional Hint + Dual Hold Pads */}
       <div className="sticky bottom-2 z-10 space-y-2 rounded-2xl border border-slate-200 bg-white/95 p-2.5 shadow-lg backdrop-blur select-none">
-        {/* Compact Condition Bar at Bottom */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px]">
-          {permissionState === 'prompt' && !accessibilityMode ? (
+        {permissionState === 'prompt' && !accessibilityMode ? (
+          <div className="flex items-center justify-between gap-2 px-1">
             <button
               type="button"
               onClick={() => void requestPermission()}
-              className="inline-flex items-center gap-1 rounded-md bg-sky-50 px-2 py-1 font-medium text-sky-800 hover:bg-sky-100"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-700"
             >
               <Compass className="h-3.5 w-3.5" />
-              Tap to Enable Tilt Sensor
+              Enable Tilt Sensor
             </button>
-          ) : accessibilityMode ? (
+            {canUseFallback && (
+              <button
+                type="button"
+                onClick={() => setAccessibilityMode(true)}
+                className="text-[11px] text-slate-500 underline"
+              >
+                Use Dual-Hold Only
+              </button>
+            )}
+          </div>
+        ) : accessibilityMode ? (
+          <div className="flex items-center justify-between px-1 text-[11px]">
             <span className="font-medium text-emerald-700">
-              Accessibility Dual-Hold Active
+              Dual-Hold Mode Active (tilt bypassed)
             </span>
-          ) : permissionState === 'denied' || permissionState === 'unsupported' ? (
+          </div>
+        ) : permissionState === 'denied' || permissionState === 'unsupported' ? (
+          <div className="flex items-center justify-between gap-2 px-1 text-[11px]">
             <span className="font-medium text-amber-700">
               {permissionState === 'denied' ? 'Tilt sensor denied' : 'Tilt sensor unavailable'}
             </span>
-          ) : (
-            <span className={`font-mono font-medium ${tiltOk ? 'text-emerald-700' : 'text-slate-600'}`}>
-              Tilt {beta !== null ? `${beta}°` : hasSensorData ? '...' : '—'} (Target {minAngle}°–{maxAngle}°)
-            </span>
-          )}
-
-          {canUseFallback && !accessibilityMode && (
-            <button
-              type="button"
-              onClick={() => setAccessibilityMode(true)}
-              className="text-slate-500 underline hover:text-slate-800"
-            >
-              Fallback
-            </button>
-          )}
-        </div>
+            {canUseFallback && (
+              <button
+                type="button"
+                onClick={() => setAccessibilityMode(true)}
+                className="rounded bg-amber-100 px-2 py-0.5 font-medium text-amber-900 underline"
+              >
+                Switch to Dual-Hold Only
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-1 px-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className={`font-medium ${tiltOk ? 'text-emerald-700' : 'text-amber-700'}`}>
+                {getTiltGuidance()}
+              </span>
+              {canUseFallback && (
+                <button
+                  type="button"
+                  onClick={() => setAccessibilityMode(true)}
+                  className="text-slate-400 underline hover:text-slate-700"
+                >
+                  Fallback
+                </button>
+              )}
+            </div>
+            {/* Mini 6px tilt bar */}
+            <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+              <div
+                className="absolute top-0 bottom-0 bg-emerald-300"
+                style={{
+                  left: `${(Math.max(0, minAngle) / 90) * 100}%`,
+                  width: `${((Math.min(90, maxAngle) - Math.max(0, minAngle)) / 90) * 100}%`,
+                }}
+              />
+              {beta !== null && (
+                <div
+                  className={`absolute top-0 bottom-0 w-2 -ml-1 rounded-full ${
+                    tiltOk ? 'bg-emerald-700' : 'bg-amber-600'
+                  }`}
+                  style={{ left: `${(clampedGauge / 90) * 100}%` }}
+                />
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <button
@@ -266,7 +316,7 @@ export const QuestionUnlockGate: React.FC<QuestionUnlockGateProps> = ({
             onPointerUp={() => setLeftHeld(false)}
             onPointerCancel={() => setLeftHeld(false)}
             onContextMenu={(e) => e.preventDefault()}
-            className={`no-touch-callout flex min-h-[72px] w-full flex-col items-center justify-center rounded-xl border-2 px-3 py-2 text-xs font-semibold transition-colors ${
+            className={`no-touch-callout flex min-h-[70px] w-full flex-col items-center justify-center rounded-xl border-2 px-3 py-2 text-xs font-semibold transition-colors ${
               leftHeld
                 ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm'
                 : 'border-slate-300 bg-slate-50 text-slate-800 active:bg-slate-100'
@@ -290,7 +340,7 @@ export const QuestionUnlockGate: React.FC<QuestionUnlockGateProps> = ({
             onPointerUp={() => setRightHeld(false)}
             onPointerCancel={() => setRightHeld(false)}
             onContextMenu={(e) => e.preventDefault()}
-            className={`no-touch-callout flex min-h-[72px] w-full flex-col items-center justify-center rounded-xl border-2 px-3 py-2 text-xs font-semibold transition-colors ${
+            className={`no-touch-callout flex min-h-[70px] w-full flex-col items-center justify-center rounded-xl border-2 px-3 py-2 text-xs font-semibold transition-colors ${
               rightHeld
                 ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm'
                 : 'border-slate-300 bg-slate-50 text-slate-800 active:bg-slate-100'

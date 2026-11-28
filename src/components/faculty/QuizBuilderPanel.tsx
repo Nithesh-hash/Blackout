@@ -51,9 +51,9 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
   const [eligibilityMode, setEligibilityMode] = useState<'classroom' | 'selected'>('classroom');
   const [selectedStudentIds, setSelectedStudentIds] = useState<Set<string>>(new Set());
   const [studentSearch, setStudentSearch] = useState('');
-  const [tiltTargetDeg, setTiltTargetDeg] = useState(settings?.defaultTiltTargetDeg ?? 25);
-  const [tiltToleranceDeg, setTiltToleranceDeg] = useState(settings?.defaultTiltToleranceDeg ?? 10);
-  const [holdDurationMs, setHoldDurationMs] = useState(settings?.defaultHoldDurationMs ?? 2000);
+  const [tiltTargetDeg, setTiltTargetDeg] = useState(settings?.defaultTiltTargetDeg ?? 30);
+  const [tiltToleranceDeg, setTiltToleranceDeg] = useState(settings?.defaultTiltToleranceDeg ?? 20);
+  const [holdDurationMs, setHoldDurationMs] = useState(settings?.defaultHoldDurationMs ?? 0);
   const [allowFallback, setAllowFallback] = useState(settings?.allowAccessibilityFallback ?? true);
   const [savingQuiz, setSavingQuiz] = useState(false);
 
@@ -110,9 +110,9 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
     setEligibilityMode('classroom');
     setSelectedStudentIds(new Set(cls?.studentIds || []));
     setStudentSearch('');
-    setTiltTargetDeg(settings?.defaultTiltTargetDeg ?? 25);
-    setTiltToleranceDeg(settings?.defaultTiltToleranceDeg ?? 10);
-    setHoldDurationMs(settings?.defaultHoldDurationMs ?? 2000);
+    setTiltTargetDeg(settings?.defaultTiltTargetDeg ?? 30);
+    setTiltToleranceDeg(settings?.defaultTiltToleranceDeg ?? 20);
+    setHoldDurationMs(settings?.defaultHoldDurationMs ?? 0);
     setAllowFallback(settings?.allowAccessibilityFallback ?? true);
     setQuizModal(true);
   };

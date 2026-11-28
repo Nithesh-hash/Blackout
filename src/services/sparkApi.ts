@@ -293,9 +293,9 @@ export const sparkApi = {
     batch.set(doc(db, 'platformSettings', 'global'), {
       defaultQrTtlSeconds: 120,
       defaultQuizDurationMinutes: 20,
-      defaultTiltTargetDeg: 25,
-      defaultTiltToleranceDeg: 10,
-      defaultHoldDurationMs: 2000,
+      defaultTiltTargetDeg: 30,
+      defaultTiltToleranceDeg: 20,
+      defaultHoldDurationMs: 0,
       allowAccessibilityFallback: true,
       maxSessionDurationMinutes: 180,
       updatedAt: serverTimestamp(),
