@@ -147,7 +147,13 @@ export async function gradeAttemptFromFaculty(attempt: QuizAttempt) {
 
   const [setSnap, answersSnap, quizSnap] = await Promise.all([
     getDoc(doc(db, 'quizSets', attempt.assignedSetId)),
-    getDocs(query(collection(db, 'answers'), where('attemptId', '==', attempt.id))),
+    getDocs(
+      query(
+        collection(db, 'answers'),
+        where('attemptId', '==', attempt.id),
+        where('facultyId', '==', attempt.facultyId)
+      )
+    ),
     getDoc(doc(db, 'quizzes', attempt.quizId)),
   ]);
 
@@ -851,11 +857,11 @@ export const sparkApi = {
     if (!classSnap.exists()) throw new Error('Classroom not found.');
     const classroom = classSnap.data() as Classroom;
     const eligibilityMode = quiz.eligibilityMode === 'selected' ? 'selected' : 'classroom';
-    const eligibleStudentIds = quiz.eligibleStudentIds || [];
-    const enrolledStudentCount =
+    const eligibleStudentIds =
       eligibilityMode === 'selected'
-        ? eligibleStudentIds.length
-        : (classroom.studentIds?.length ?? 0);
+        ? Array.from(new Set(quiz.eligibleStudentIds || []))
+        : Array.from(new Set(classroom.studentIds || []));
+    const enrolledStudentCount = eligibleStudentIds.length;
 
     const qQuery =
       actor.role === 'admin'
@@ -938,6 +944,7 @@ export const sparkApi = {
           quizId: quiz.id,
           classroomId: quiz.classroomId,
           facultyId: quiz.facultyId || actor.uid,
+          eligibleStudentIds,
           setNumber: set.setNumber,
           questionCount: set.orderedItems.length,
           totalMarks: set.totalMarks,
@@ -997,10 +1004,12 @@ export const sparkApi = {
     await updateDoc(sessionRef, updates);
 
     if (data.action === 'end') {
+      const sessionFacultyId = snap.data().facultyId;
       const tokensSnap = await getDocs(
         query(
           collection(db, 'qrTokens'),
           where('sessionId', '==', data.sessionId),
+          where('facultyId', '==', sessionFacultyId),
           where('revoked', '==', false)
         )
       );
@@ -1012,6 +1021,7 @@ export const sparkApi = {
         query(
           collection(db, 'quizAttempts'),
           where('sessionId', '==', data.sessionId),
+          where('facultyId', '==', sessionFacultyId),
           where('status', 'in', ['verified', 'in_progress'])
         )
       );
@@ -1040,6 +1050,7 @@ export const sparkApi = {
       query(
         collection(db, 'qrTokens'),
         where('sessionId', '==', data.sessionId),
+        where('facultyId', '==', session.facultyId),
         where('revoked', '==', false)
       )
     );
@@ -1057,6 +1068,7 @@ export const sparkApi = {
       classroomId: session.classroomId,
       quizId: session.quizId,
       facultyId: session.facultyId,
+      eligibleStudentIds: session.eligibleStudentIds || [],
       tokenHash,
       expiresAt: Timestamp.fromMillis(expiresAtMs),
       revoked: false,
@@ -1077,10 +1089,14 @@ export const sparkApi = {
   },
 
   async revokeSessionQrToken(data: { sessionId: string }) {
+    const sessionSnap = await getDoc(doc(db, 'quizSessions', data.sessionId));
+    if (!sessionSnap.exists()) throw new Error('Session not found.');
+    const session = sessionSnap.data() as QuizSession;
     const tokensSnap = await getDocs(
       query(
         collection(db, 'qrTokens'),
         where('sessionId', '==', data.sessionId),
+        where('facultyId', '==', session.facultyId),
         where('revoked', '==', false)
       )
     );
@@ -1123,14 +1139,28 @@ export const sparkApi = {
   },
 
   async setResultsPublished(data: { quizId: string; published: boolean }) {
+    const actor = await getCurrentActor();
     await updateDoc(doc(db, 'quizzes', data.quizId), {
       resultsPublished: data.published,
       updatedAt: serverTimestamp(),
     });
-    const [attemptsSnap, resultsSnap] = await Promise.all([
-      getDocs(query(collection(db, 'quizAttempts'), where('quizId', '==', data.quizId))),
-      getDocs(query(collection(db, 'results'), where('quizId', '==', data.quizId))),
-    ]);
+    const attemptsQ =
+      actor.role === 'admin'
+        ? query(collection(db, 'quizAttempts'), where('quizId', '==', data.quizId))
+        : query(
+            collection(db, 'quizAttempts'),
+            where('quizId', '==', data.quizId),
+            where('facultyId', '==', actor.uid)
+          );
+    const resultsQ =
+      actor.role === 'admin'
+        ? query(collection(db, 'results'), where('quizId', '==', data.quizId))
+        : query(
+            collection(db, 'results'),
+            where('quizId', '==', data.quizId),
+            where('facultyId', '==', actor.uid)
+          );
+    const [attemptsSnap, resultsSnap] = await Promise.all([getDocs(attemptsQ), getDocs(resultsQ)]);
     const batch = writeBatch(db);
     attemptsSnap.forEach((d) => batch.update(d.ref, { resultPublished: data.published }));
     resultsSnap.forEach((d) => batch.update(d.ref, { resultPublished: data.published }));
@@ -1217,7 +1247,8 @@ export const sparkApi = {
       query(
         collection(db, 'qrTokens'),
         where('sessionId', '==', data.sessionId),
-        where('revoked', '==', false)
+        where('revoked', '==', false),
+        where('eligibleStudentIds', 'array-contains', actor.uid)
       )
     );
     const matchingToken = activeTokensSnap.docs.find((d) => d.data().tokenHash === submittedHash);
@@ -1229,7 +1260,8 @@ export const sparkApi = {
       query(
         collection(db, 'quizSetSlots'),
         where('sessionId', '==', data.sessionId),
-        where('assignedToStudentId', '==', null)
+        where('assignedToStudentId', '==', null),
+        where('eligibleStudentIds', 'array-contains', actor.uid)
       )
     );
     if (unassignedSlots.empty) throw new Error('No unassigned quiz sets remain.');
@@ -1472,6 +1504,7 @@ export const sparkApi = {
         id: ansRef.id,
         attemptId: data.attemptId,
         studentId: actor.uid,
+        facultyId: attempt.facultyId,
         sessionId: attempt.sessionId,
         quizId: attempt.quizId,
         questionIndex: data.questionIndex,

@@ -53,7 +53,8 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "sessionId", "order": "ASCENDING" },
-        { "fieldPath": "assignedToStudentId", "order": "ASCENDING" }
+        { "fieldPath": "assignedToStudentId", "order": "ASCENDING" },
+        { "fieldPath": "eligibleStudentIds", "arrayConfig": "CONTAINS" }
       ]
     },
     {
@@ -61,7 +62,25 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "sessionId", "order": "ASCENDING" },
+        { "fieldPath": "facultyId", "order": "ASCENDING" },
         { "fieldPath": "revoked", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "qrTokens",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "sessionId", "order": "ASCENDING" },
+        { "fieldPath": "revoked", "order": "ASCENDING" },
+        { "fieldPath": "eligibleStudentIds", "arrayConfig": "CONTAINS" }
+      ]
+    },
+    {
+      "collectionGroup": "answers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "attemptId", "order": "ASCENDING" },
+        { "fieldPath": "facultyId", "order": "ASCENDING" }
       ]
     }
   ],

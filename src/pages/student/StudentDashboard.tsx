@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { QrCode, Play, CheckCircle2, Clock } from 'lucide-react';
@@ -16,8 +16,7 @@ export const StudentDashboard: React.FC = () => {
   const navigate = useNavigate();
 
   const [classrooms, setClassrooms] = useState<Classroom[]>([]);
-  const [classroomSessions, setClassroomSessions] = useState<QuizSession[]>([]);
-  const [selectedSessions, setSelectedSessions] = useState<QuizSession[]>([]);
+  const [sessions, setSessions] = useState<QuizSession[]>([]);
   const [attempts, setAttempts] = useState<QuizAttempt[]>([]);
   const [results, setResults] = useState<ExamResult[]>([]);
   const [scannerSession, setScannerSession] = useState<QuizSession | null>(null);
@@ -33,10 +32,10 @@ export const StudentDashboard: React.FC = () => {
       }
     );
 
-    const unsubSelected = onSnapshot(
+    const unsubSessions = onSnapshot(
       query(collection(db, 'quizSessions'), where('eligibleStudentIds', 'array-contains', uid)),
       (snap) => {
-        setSelectedSessions(snap.docs.map((d) => d.data() as QuizSession));
+        setSessions(snap.docs.map((d) => d.data() as QuizSession));
       }
     );
 
@@ -56,38 +55,11 @@ export const StudentDashboard: React.FC = () => {
 
     return () => {
       unsubClass();
-      unsubSelected();
+      unsubSessions();
       unsubAttempts();
       unsubResults();
     };
   }, [profile]);
-
-  useEffect(() => {
-    if (classrooms.length === 0) {
-      setClassroomSessions([]);
-      return;
-    }
-    const ids = classrooms.map((c) => c.id).slice(0, 10);
-    const unsub = onSnapshot(
-      query(collection(db, 'quizSessions'), where('classroomId', 'in', ids)),
-      (snap) => setClassroomSessions(snap.docs.map((d) => d.data() as QuizSession))
-    );
-    return () => unsub();
-  }, [classrooms]);
-
-  const sessions = useMemo(() => {
-    if (!profile) return [];
-    const merged = new Map<string, QuizSession>();
-    for (const s of classroomSessions) {
-      if (s.eligibilityMode !== 'selected' || s.eligibleStudentIds?.includes(profile.uid)) {
-        merged.set(s.id, s);
-      }
-    }
-    for (const s of selectedSessions) {
-      merged.set(s.id, s);
-    }
-    return Array.from(merged.values());
-  }, [classroomSessions, selectedSessions, profile]);
 
   const attemptBySession = new Map(attempts.map((a) => [a.sessionId, a]));
 

@@ -43,10 +43,12 @@ service cloud.firestore {
       return isStudent()
         && exists(/databases/$(database)/documents/quizzes/$(quizId))
         && (
-          get(/databases/$(database)/documents/quizzes/$(quizId)).data.eligibilityMode == 'selected'
-            ? (get(/databases/$(database)/documents/quizzes/$(quizId)).data.eligibleStudentIds is list
-               && request.auth.uid in get(/databases/$(database)/documents/quizzes/$(quizId)).data.eligibleStudentIds)
-            : isEnrolledInClassroom(classroomId)
+          (get(/databases/$(database)/documents/quizzes/$(quizId)).data.eligibleStudentIds is list
+           && request.auth.uid in get(/databases/$(database)/documents/quizzes/$(quizId)).data.eligibleStudentIds)
+          || (
+            get(/databases/$(database)/documents/quizzes/$(quizId)).data.eligibilityMode != 'selected'
+            && isEnrolledInClassroom(classroomId)
+          )
         );
     }
 
@@ -143,13 +145,7 @@ service cloud.firestore {
     match /quizzes/{quizId} {
       allow read: if isAdmin()
         || (isFaculty() && resource.data.facultyId == request.auth.uid)
-        || (
-          isStudent() && (
-            resource.data.eligibilityMode == 'selected'
-              ? (resource.data.eligibleStudentIds is list && request.auth.uid in resource.data.eligibleStudentIds)
-              : isEnrolledInClassroom(resource.data.classroomId)
-          )
-        );
+        || (isStudent() && resource.data.eligibleStudentIds is list && request.auth.uid in resource.data.eligibleStudentIds);
       allow create: if isAdmin() || (isFaculty() && request.resource.data.facultyId == request.auth.uid);
       allow update, delete: if isAdmin() || (isFaculty() && resource.data.facultyId == request.auth.uid);
     }
@@ -158,13 +154,7 @@ service cloud.firestore {
     match /quizSessions/{sessionId} {
       allow read: if isAdmin()
         || (isFaculty() && resource.data.facultyId == request.auth.uid)
-        || (
-          isStudent() && (
-            resource.data.eligibilityMode == 'selected'
-              ? (resource.data.eligibleStudentIds is list && request.auth.uid in resource.data.eligibleStudentIds)
-              : isEnrolledInClassroom(resource.data.classroomId)
-          )
-        );
+        || (isStudent() && resource.data.eligibleStudentIds is list && request.auth.uid in resource.data.eligibleStudentIds);
       allow create: if isAdmin() || (isFaculty() && request.resource.data.facultyId == request.auth.uid);
       allow update, delete: if isAdmin() || (isFaculty() && resource.data.facultyId == request.auth.uid);
     }
@@ -180,12 +170,14 @@ service cloud.firestore {
     match /quizSetSlots/{slotId} {
       allow read: if isAdmin()
         || (isFaculty() && resource.data.facultyId == request.auth.uid)
-        || isEligibleForQuiz(resource.data.quizId, resource.data.classroomId);
+        || (isStudent() && resource.data.eligibleStudentIds is list && request.auth.uid in resource.data.eligibleStudentIds);
       allow create: if isAdmin() || (isFaculty() && request.resource.data.facultyId == request.auth.uid);
       allow update: if isAdmin()
         || (isFaculty() && resource.data.facultyId == request.auth.uid)
         || (
-          isEligibleForQuiz(resource.data.quizId, resource.data.classroomId)
+          isStudent()
+          && resource.data.eligibleStudentIds is list
+          && request.auth.uid in resource.data.eligibleStudentIds
           && resource.data.assignedToStudentId == null
           && request.resource.data.assignedToStudentId == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assignedToStudentId'])
@@ -211,12 +203,14 @@ service cloud.firestore {
     match /qrTokens/{tokenId} {
       allow read: if isAdmin()
         || (isFaculty() && resource.data.facultyId == request.auth.uid)
-        || isEligibleForQuiz(resource.data.quizId, resource.data.classroomId);
+        || (isStudent() && resource.data.eligibleStudentIds is list && request.auth.uid in resource.data.eligibleStudentIds);
       allow create: if isAdmin() || (isFaculty() && request.resource.data.facultyId == request.auth.uid);
       allow update: if isAdmin()
         || (isFaculty() && resource.data.facultyId == request.auth.uid)
         || (
-          isEligibleForQuiz(resource.data.quizId, resource.data.classroomId)
+          isStudent()
+          && resource.data.eligibleStudentIds is list
+          && request.auth.uid in resource.data.eligibleStudentIds
           && resource.data.revoked == false
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['redemptionCount'])
         );
@@ -273,6 +267,7 @@ service cloud.firestore {
     // Append-only student answers: hidden until faculty publishes results
     match /answers/{answerId} {
       allow read: if isAdmin()
+        || (isFaculty() && resource.data.facultyId == request.auth.uid)
         || (isFaculty() && get(/databases/$(database)/documents/quizAttempts/$(resource.data.attemptId)).data.facultyId == request.auth.uid)
         || (isStudent() && resource.data.studentId == request.auth.uid
             && get(/databases/$(database)/documents/quizAttempts/$(resource.data.attemptId)).data.resultPublished == true);
