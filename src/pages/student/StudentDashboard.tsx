@@ -10,15 +10,18 @@ import { Card, Badge } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { QrScannerModal } from '../../components/student/QrScannerModal';
+import { useToast } from '../../components/ui/Toast';
 
 export const StudentDashboard: React.FC = () => {
   const { profile } = useAuth();
   const navigate = useNavigate();
+  const { pushToast } = useToast();
 
   const [classrooms, setClassrooms] = useState<Classroom[]>([]);
   const [sessions, setSessions] = useState<QuizSession[]>([]);
   const [attempts, setAttempts] = useState<QuizAttempt[]>([]);
   const [results, setResults] = useState<ExamResult[]>([]);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerSession, setScannerSession] = useState<QuizSession | null>(null);
 
   useEffect(() => {
@@ -27,16 +30,13 @@ export const StudentDashboard: React.FC = () => {
 
     const unsubClass = onSnapshot(
       query(collection(db, 'classrooms'), where('studentIds', 'array-contains', uid)),
-      (snap) => {
-        setClassrooms(snap.docs.map((d) => d.data() as Classroom));
-      }
+      (snap) => setClassrooms(snap.docs.map((d) => d.data() as Classroom))
     );
 
     const unsubSessions = onSnapshot(
       query(collection(db, 'quizSessions'), where('eligibleStudentIds', 'array-contains', uid)),
-      (snap) => {
-        setSessions(snap.docs.map((d) => d.data() as QuizSession));
-      }
+      (snap) => setSessions(snap.docs.map((d) => d.data() as QuizSession)),
+      (err) => pushToast(err.message, 'error')
     );
 
     const unsubAttempts = onSnapshot(
@@ -63,18 +63,37 @@ export const StudentDashboard: React.FC = () => {
 
   const attemptBySession = new Map(attempts.map((a) => [a.sessionId, a]));
 
+  const openScanner = (session: QuizSession | null) => {
+    setScannerSession(session);
+    setScannerOpen(true);
+  };
+
   return (
     <AppShell
       title="BlackOut Student"
       subtitle="Classroom Presence & Secure Examination Portal"
     >
       <div className="mx-auto max-w-2xl space-y-6">
+        {/* Direct Classroom QR Scanner CTA */}
+        <Card className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Classroom Check-In</h2>
+            <p className="text-xs text-slate-500">
+              Signed in as {profile?.displayName} ({profile?.registrationNumber || profile?.email})
+            </p>
+          </div>
+          <Button size="lg" onClick={() => openScanner(null)}>
+            <QrCode className="h-4 w-4" />
+            Scan Classroom QR
+          </Button>
+        </Card>
+
         <div className="space-y-3">
           <h2 className="text-base font-semibold text-slate-900">Eligible Examinations</h2>
           {sessions.length === 0 ? (
             <EmptyState
               title="No active or scheduled quizzes"
-              description="When your instructor selects you or launches a quiz for your classroom, it will appear here."
+              description="Ask your instructor to select your registration number for the quiz or enroll you in the classroom, then launch an active session."
             />
           ) : (
             <div className="space-y-3">
@@ -140,7 +159,7 @@ export const StudentDashboard: React.FC = () => {
                       <Button
                         className="w-full"
                         size="lg"
-                        onClick={() => setScannerSession(s)}
+                        onClick={() => openScanner(s)}
                       >
                         <QrCode className="h-4 w-4" />
                         Scan Classroom QR to Enter
@@ -190,10 +209,14 @@ export const StudentDashboard: React.FC = () => {
       </div>
 
       <QrScannerModal
-        open={Boolean(scannerSession)}
+        open={scannerOpen}
         session={scannerSession}
-        onClose={() => setScannerSession(null)}
+        onClose={() => {
+          setScannerOpen(false);
+          setScannerSession(null);
+        }}
         onVerified={(attemptId) => {
+          setScannerOpen(false);
           setScannerSession(null);
           navigate(`/student/attempt/${attemptId}`);
         }}

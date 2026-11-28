@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
+import { doc, getDoc } from 'firebase/firestore';
 import { Camera, KeyRound, MapPin, AlertCircle } from 'lucide-react';
+import { db } from '../../config/firebase';
 import { QuizSession } from '../../types/models';
 import { api, getFriendlyErrorMessage } from '../../services/api';
 import { Modal } from '../ui/Modal';
@@ -43,7 +45,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   };
 
   useEffect(() => {
-    if (!open || !session) {
+    if (!open) {
       stopCamera();
       return;
     }
@@ -53,7 +55,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     setManualInput('');
     setChallengeCode('');
 
-    if (session.requireGpsCheck && navigator.geolocation) {
+    if (navigator.geolocation && (!session || session.requireGpsCheck)) {
       navigator.geolocation.getCurrentPosition(
         (pos) => setGpsLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
         () => setGpsLocation(undefined),
@@ -142,15 +144,21 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   };
 
   const handleRedeemPayload = async (rawPayload: string) => {
-    if (!session || submitting) return;
+    if (submitting) return;
     setSubmitting(true);
     try {
       const parsed = parseQrString(rawPayload);
       if (!parsed.sessionId || !parsed.token) {
-        throw new Error('Invalid QR payload.');
+        throw new Error('Scan or paste the full QR JSON containing sessionId and token.');
       }
-      if (parsed.sessionId !== session.id) {
+      if (session && parsed.sessionId !== session.id) {
         throw new Error('This QR code belongs to a different examination session.');
+      }
+      if (!session) {
+        const sSnap = await getDoc(doc(db, 'quizSessions', parsed.sessionId));
+        if (!sSnap.exists()) {
+          throw new Error('Session not found or you are not eligible for this quiz.');
+        }
       }
       const res = await api.redeemQrAndStartAttempt({
         sessionId: parsed.sessionId,
@@ -173,7 +181,11 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
       open={open}
       onClose={onClose}
       title="Scan Classroom QR Code"
-      description={session ? `Verify presence for ${session.title}` : undefined}
+      description={
+        session
+          ? `Verify presence for ${session.title}`
+          : 'Scan the projected classroom QR code or paste the QR JSON payload.'
+      }
     >
       <div className="space-y-4">
         {session?.liveChallengeCode && (

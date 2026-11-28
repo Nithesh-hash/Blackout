@@ -826,17 +826,64 @@ export const sparkApi = {
     eligibilityMode: 'classroom' | 'selected';
     eligibleStudentIds: string[];
   }) {
-    await getCurrentActor();
-    const cleanIds = Array.from(new Set(data.eligibleStudentIds.filter(Boolean)));
-    if (data.eligibilityMode === 'selected' && cleanIds.length === 0) {
+    const actor = await getCurrentActor();
+    const quizSnap = await getDoc(doc(db, 'quizzes', data.quizId));
+    if (!quizSnap.exists()) throw new Error('Quiz not found.');
+    const quiz = quizSnap.data() as Quiz;
+
+    let resolvedIds = Array.from(new Set(data.eligibleStudentIds.filter(Boolean)));
+    if (data.eligibilityMode === 'selected' && resolvedIds.length === 0) {
       throw new Error('Select at least one student when using selected-students mode.');
     }
+    if (data.eligibilityMode === 'classroom') {
+      const clsSnap = await getDoc(doc(db, 'classrooms', quiz.classroomId));
+      resolvedIds = clsSnap.exists() ? ((clsSnap.data() as Classroom).studentIds || []) : [];
+    }
+
     await updateDoc(doc(db, 'quizzes', data.quizId), {
       eligibilityMode: data.eligibilityMode,
-      eligibleStudentIds: cleanIds,
+      eligibleStudentIds: resolvedIds,
       updatedAt: serverTimestamp(),
     });
-    return { ok: true, count: cleanIds.length };
+
+    // Sync any non-ended sessions, slots, and active QR tokens for this quiz
+    const sessSnap = await getDocs(
+      query(
+        collection(db, 'quizSessions'),
+        where('quizId', '==', data.quizId),
+        where('facultyId', '==', quiz.facultyId || actor.uid)
+      )
+    );
+    const batch = writeBatch(db);
+    for (const sDoc of sessSnap.docs) {
+      if (sDoc.data().status === 'ended') continue;
+      batch.update(sDoc.ref, {
+        eligibilityMode: data.eligibilityMode,
+        eligibleStudentIds: resolvedIds,
+        updatedAt: serverTimestamp(),
+      });
+      const [slotsSnap, tokensSnap] = await Promise.all([
+        getDocs(
+          query(
+            collection(db, 'quizSetSlots'),
+            where('sessionId', '==', sDoc.id),
+            where('facultyId', '==', quiz.facultyId || actor.uid)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'qrTokens'),
+            where('sessionId', '==', sDoc.id),
+            where('facultyId', '==', quiz.facultyId || actor.uid),
+            where('revoked', '==', false)
+          )
+        ),
+      ]);
+      slotsSnap.forEach((d) => batch.update(d.ref, { eligibleStudentIds: resolvedIds }));
+      tokensSnap.forEach((d) => batch.update(d.ref, { eligibleStudentIds: resolvedIds }));
+    }
+    await batch.commit();
+    return { ok: true, count: resolvedIds.length };
   },
 
   async prepareQuizSession(data: {

@@ -76,6 +76,22 @@
       ]
     },
     {
+      "collectionGroup": "quizSessions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "quizId", "order": "ASCENDING" },
+        { "fieldPath": "facultyId", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "quizSetSlots",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "sessionId", "order": "ASCENDING" },
+        { "fieldPath": "facultyId", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "answers",
       "queryScope": "COLLECTION",
       "fields": [
