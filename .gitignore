@@ -1,0 +1,12 @@
+node_modules
+dist
+.env
+.firebase
+functions/node_modules
+functions/lib
+functions/.env
+.firebaserc
+*.log
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts
