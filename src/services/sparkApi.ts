@@ -479,11 +479,16 @@ export const sparkApi = {
     mode?: 'add' | 'remove' | 'replace';
   }) {
     const actor = await getCurrentActor();
-    if (actor.role !== 'admin') throw new Error('Admin access required.');
+    if (actor.role !== 'admin' && actor.role !== 'faculty') {
+      throw new Error('Admin or Faculty access required.');
+    }
     const classRef = doc(db, 'classrooms', data.classroomId);
     const snap = await getDoc(classRef);
     if (!snap.exists()) throw new Error('Classroom not found.');
     const cls = snap.data() as Classroom;
+    if (actor.role === 'faculty' && !(cls.facultyIds || []).includes(actor.uid)) {
+      throw new Error('You are not assigned to this classroom.');
+    }
     const unique = Array.from(new Set(data.studentIds.filter(Boolean)));
     const existing = cls.studentIds || [];
 
@@ -721,6 +726,8 @@ export const sparkApi = {
     difficultyDistribution: { easy: number; medium: number; hard: number };
     topicDistribution?: Record<string, number>;
     autoSubmitOnExpiry: boolean;
+    eligibilityMode?: 'classroom' | 'selected';
+    eligibleStudentIds?: string[];
     unlockConfig: {
       tiltTargetDeg: number;
       tiltToleranceDeg: number;
@@ -737,6 +744,12 @@ export const sparkApi = {
     const avgMarks = questions.reduce((s, q) => s + (q.marks || 1), 0) / questions.length;
     const totalMarks = Math.round(avgMarks * data.questionsPerStudent * 100) / 100;
 
+    const eligibilityMode = data.eligibilityMode === 'selected' ? 'selected' : 'classroom';
+    const eligibleStudentIds = Array.from(new Set((data.eligibleStudentIds || []).filter(Boolean)));
+    if (eligibilityMode === 'selected' && eligibleStudentIds.length === 0) {
+      throw new Error('Select at least one eligible student for this quiz.');
+    }
+
     const ref = data.id ? doc(db, 'quizzes', data.id) : doc(collection(db, 'quizzes'));
     const existing = await getDoc(ref);
     const payload = {
@@ -752,6 +765,8 @@ export const sparkApi = {
       difficultyDistribution: data.difficultyDistribution,
       topicDistribution: data.topicDistribution || {},
       autoSubmitOnExpiry: data.autoSubmitOnExpiry,
+      eligibilityMode,
+      eligibleStudentIds,
       resultsPublished: existing.exists() ? Boolean(existing.data().resultsPublished) : false,
       unlockConfig: data.unlockConfig,
       status: 'ready',
@@ -761,6 +776,24 @@ export const sparkApi = {
     if (existing.exists()) await updateDoc(ref, payload);
     else await setDoc(ref, { ...payload, createdAt: serverTimestamp() });
     return { id: ref.id };
+  },
+
+  async updateQuizEligibleStudents(data: {
+    quizId: string;
+    eligibilityMode: 'classroom' | 'selected';
+    eligibleStudentIds: string[];
+  }) {
+    await getCurrentActor();
+    const cleanIds = Array.from(new Set(data.eligibleStudentIds.filter(Boolean)));
+    if (data.eligibilityMode === 'selected' && cleanIds.length === 0) {
+      throw new Error('Select at least one student when using selected-students mode.');
+    }
+    await updateDoc(doc(db, 'quizzes', data.quizId), {
+      eligibilityMode: data.eligibilityMode,
+      eligibleStudentIds: cleanIds,
+      updatedAt: serverTimestamp(),
+    });
+    return { ok: true, count: cleanIds.length };
   },
 
   async prepareQuizSession(data: {
@@ -780,7 +813,12 @@ export const sparkApi = {
     const classSnap = await getDoc(doc(db, 'classrooms', quiz.classroomId));
     if (!classSnap.exists()) throw new Error('Classroom not found.');
     const classroom = classSnap.data() as Classroom;
-    const enrolledStudentCount = classroom.studentIds?.length ?? 0;
+    const eligibilityMode = quiz.eligibilityMode === 'selected' ? 'selected' : 'classroom';
+    const eligibleStudentIds = quiz.eligibleStudentIds || [];
+    const enrolledStudentCount =
+      eligibilityMode === 'selected'
+        ? eligibleStudentIds.length
+        : (classroom.studentIds?.length ?? 0);
 
     const qSnap = await getDocs(query(collection(db, 'quizQuestions'), where('bankId', '==', quiz.bankId)));
     const engineInputs = qSnap.docs.map((d) => d.data() as QuestionItem);
@@ -809,6 +847,8 @@ export const sparkApi = {
       facultyId: quiz.facultyId || actor.uid,
       title: data.title?.trim() || `${quiz.title} — Live Session`,
       status,
+      eligibilityMode,
+      eligibleStudentIds,
       generatedSetCount: engineResult.sets.length,
       uniqueSetCapacityValidated: true,
       validationMessage: engineResult.diagnostics.join(' '),
@@ -1075,8 +1115,13 @@ export const sparkApi = {
     const classroom = classSnap.data() as Classroom;
     const quiz = quizSnap.data() as Quiz;
 
-    if (!(classroom.studentIds || []).includes(actor.uid)) {
-      throw new Error('You are not enrolled in this classroom.');
+    const isEligible =
+      quiz.eligibilityMode === 'selected'
+        ? (quiz.eligibleStudentIds || []).includes(actor.uid)
+        : (classroom.studentIds || []).includes(actor.uid);
+
+    if (!isEligible) {
+      throw new Error('You are not selected or enrolled for this quiz.');
     }
 
     if (session.liveChallengeCode) {

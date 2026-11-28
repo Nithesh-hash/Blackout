@@ -1,6 +1,12 @@
-import React, { useState } from 'react';
-import { Plus, PlayCircle, Sparkles } from 'lucide-react';
-import { Classroom, PlatformSettings, QuestionBank, Quiz } from '../../types/models';
+import React, { useMemo, useState } from 'react';
+import { Plus, PlayCircle, Sparkles, Users, Search } from 'lucide-react';
+import {
+  Classroom,
+  PlatformSettings,
+  QuestionBank,
+  Quiz,
+  UserProfile,
+} from '../../types/models';
 import { api, getFriendlyErrorMessage } from '../../services/api';
 import { Card, Badge } from '../ui/Card';
 import { Button } from '../ui/Button';
@@ -13,6 +19,7 @@ interface QuizBuilderPanelProps {
   classrooms: Classroom[];
   banks: QuestionBank[];
   quizzes: Quiz[];
+  students: UserProfile[];
   settings: PlatformSettings | null;
   onSessionPrepared: (sessionId: string) => void;
 }
@@ -21,6 +28,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
   classrooms,
   banks,
   quizzes,
+  students,
   settings,
   onSessionPrepared,
 }) => {
@@ -40,11 +48,21 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
   const [mediumCount, setMediumCount] = useState(0);
   const [hardCount, setHardCount] = useState(0);
   const [autoSubmit, setAutoSubmit] = useState(true);
+  const [eligibilityMode, setEligibilityMode] = useState<'classroom' | 'selected'>('classroom');
+  const [selectedStudentIds, setSelectedStudentIds] = useState<Set<string>>(new Set());
+  const [studentSearch, setStudentSearch] = useState('');
   const [tiltTargetDeg, setTiltTargetDeg] = useState(settings?.defaultTiltTargetDeg ?? 25);
   const [tiltToleranceDeg, setTiltToleranceDeg] = useState(settings?.defaultTiltToleranceDeg ?? 10);
   const [holdDurationMs, setHoldDurationMs] = useState(settings?.defaultHoldDurationMs ?? 2000);
   const [allowFallback, setAllowFallback] = useState(settings?.allowAccessibilityFallback ?? true);
   const [savingQuiz, setSavingQuiz] = useState(false);
+
+  // Edit Eligible Students modal for existing quiz
+  const [editingStudentsQuiz, setEditingStudentsQuiz] = useState<Quiz | null>(null);
+  const [editMode, setEditMode] = useState<'classroom' | 'selected'>('classroom');
+  const [editSelectedIds, setEditSelectedIds] = useState<Set<string>>(new Set());
+  const [editSearch, setEditSearch] = useState('');
+  const [savingStudents, setSavingStudents] = useState(false);
 
   // Launch Session modal
   const [launchQuiz, setLaunchQuiz] = useState<Quiz | null>(null);
@@ -59,9 +77,26 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
   const [launching, setLaunching] = useState(false);
   const [launchError, setLaunchError] = useState<string | null>(null);
 
+  const activeStudents = useMemo(
+    () => students.filter((s) => s.status === 'active'),
+    [students]
+  );
+
+  const filterStudents = (term: string) => {
+    const q = term.trim().toLowerCase();
+    if (!q) return activeStudents;
+    return activeStudents.filter(
+      (s) =>
+        s.displayName.toLowerCase().includes(q) ||
+        s.email.toLowerCase().includes(q) ||
+        (s.registrationNumber || '').toLowerCase().includes(q)
+    );
+  };
+
   const openCreateQuiz = () => {
     const firstClass = classrooms[0]?.id || '';
     const matchingBank = banks.find((b) => b.classroomId === firstClass) || banks[0];
+    const cls = classrooms.find((c) => c.id === firstClass);
     setTitle('');
     setDescription('');
     setClassroomId(firstClass);
@@ -72,6 +107,9 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
     setMediumCount(0);
     setHardCount(0);
     setAutoSubmit(true);
+    setEligibilityMode('classroom');
+    setSelectedStudentIds(new Set(cls?.studentIds || []));
+    setStudentSearch('');
     setTiltTargetDeg(settings?.defaultTiltTargetDeg ?? 25);
     setTiltToleranceDeg(settings?.defaultTiltToleranceDeg ?? 10);
     setHoldDurationMs(settings?.defaultHoldDurationMs ?? 2000);
@@ -96,6 +134,8 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
           hard: Number(hardCount),
         },
         autoSubmitOnExpiry: autoSubmit,
+        eligibilityMode,
+        eligibleStudentIds: Array.from(selectedStudentIds),
         unlockConfig: {
           tiltTargetDeg: Number(tiltTargetDeg),
           tiltToleranceDeg: Number(tiltToleranceDeg),
@@ -109,6 +149,38 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
       pushToast(getFriendlyErrorMessage(err), 'error');
     } finally {
       setSavingQuiz(false);
+    }
+  };
+
+  const openStudentSelector = (q: Quiz) => {
+    const cls = classrooms.find((c) => c.id === q.classroomId);
+    setEditingStudentsQuiz(q);
+    setEditMode(q.eligibilityMode === 'selected' ? 'selected' : 'classroom');
+    setEditSelectedIds(
+      new Set(
+        q.eligibleStudentIds && q.eligibleStudentIds.length > 0
+          ? q.eligibleStudentIds
+          : cls?.studentIds || []
+      )
+    );
+    setEditSearch('');
+  };
+
+  const handleSaveQuizStudents = async () => {
+    if (!editingStudentsQuiz) return;
+    setSavingStudents(true);
+    try {
+      await api.updateQuizEligibleStudents({
+        quizId: editingStudentsQuiz.id,
+        eligibilityMode: editMode,
+        eligibleStudentIds: Array.from(editSelectedIds),
+      });
+      pushToast('Eligible quiz students updated.', 'success');
+      setEditingStudentsQuiz(null);
+    } catch (err) {
+      pushToast(getFriendlyErrorMessage(err), 'error');
+    } finally {
+      setSavingStudents(false);
     }
   };
 
@@ -153,13 +225,104 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
     }
   };
 
+  const renderStudentChecklist = (
+    searchVal: string,
+    onSearch: (v: string) => void,
+    chosen: Set<string>,
+    onChangeSet: (next: Set<string>) => void,
+    clsId: string
+  ) => {
+    const cls = classrooms.find((c) => c.id === clsId);
+    const list = filterStudents(searchVal);
+    return (
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[180px]">
+            <Search className="pointer-events-none absolute left-2.5 top-3 h-3.5 w-3.5 text-slate-400" />
+            <Input
+              className="pl-8 text-xs"
+              placeholder="Search name, 24MIS0001, @vitstudent..."
+              value={searchVal}
+              onChange={(e) => onSearch(e.target.value)}
+            />
+          </div>
+          {cls && (cls.studentIds?.length || 0) > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => onChangeSet(new Set(cls.studentIds))}
+            >
+              Classroom ({cls.studentIds.length})
+            </Button>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => onChangeSet(new Set(activeStudents.map((s) => s.uid)))}
+          >
+            All ({activeStudents.length})
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => onChangeSet(new Set())}
+          >
+            Clear
+          </Button>
+        </div>
+
+        <div className="max-h-52 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2">
+          {list.length === 0 ? (
+            <p className="p-3 text-center text-xs text-slate-500">
+              No matching registered students found.
+            </p>
+          ) : (
+            list.map((s) => {
+              const checked = chosen.has(s.uid);
+              return (
+                <label
+                  key={s.uid}
+                  className="flex cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 text-xs hover:bg-slate-50"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => {
+                        const next = new Set(chosen);
+                        if (checked) next.delete(s.uid);
+                        else next.add(s.uid);
+                        onChangeSet(next);
+                      }}
+                      className="h-4 w-4 rounded border-slate-300"
+                    />
+                    <div>
+                      <p className="font-medium text-slate-900">{s.displayName}</p>
+                      <p className="text-[11px] text-slate-500">{s.email}</p>
+                    </div>
+                  </div>
+                  <span className="font-mono text-slate-600">
+                    {s.registrationNumber || '—'}
+                  </span>
+                </label>
+              );
+            })
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-base font-semibold text-slate-900">Quizzes & Dynamic Set Engine</h2>
           <p className="text-xs text-slate-500">
-            Configure quiz parameters, unlock sensor thresholds, and generate unique sets per student.
+            Configure quiz parameters, select eligible students, and generate unique sets per student.
           </p>
         </div>
         <Button onClick={openCreateQuiz} disabled={banks.length === 0}>
@@ -182,13 +345,23 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
           {quizzes.map((q) => {
             const cls = classrooms.find((c) => c.id === q.classroomId);
             const bank = banks.find((b) => b.id === q.bankId);
+            const eligibleCount =
+              q.eligibilityMode === 'selected'
+                ? q.eligibleStudentIds?.length || 0
+                : cls?.studentIds?.length || 0;
+
             return (
               <Card key={q.id} className="flex flex-col justify-between space-y-4">
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <Badge tone="neutral">{cls?.code || 'Classroom'}</Badge>
+                        <Badge tone={q.eligibilityMode === 'selected' ? 'info' : 'neutral'}>
+                          {q.eligibilityMode === 'selected'
+                            ? `${eligibleCount} selected students`
+                            : `Classroom (${eligibleCount})`}
+                        </Badge>
                         <Badge tone={q.resultsPublished ? 'success' : 'neutral'}>
                           {q.resultsPublished ? 'Results Published' : 'Results Hidden'}
                         </Badge>
@@ -212,10 +385,8 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                       <p className="font-semibold text-slate-900">{q.durationMinutes} min</p>
                     </div>
                     <div>
-                      <span className="text-slate-500">Enrolled</span>
-                      <p className="font-semibold text-slate-900">
-                        {cls?.studentIds?.length || 0} students
-                      </p>
+                      <span className="text-slate-500">Eligible</span>
+                      <p className="font-semibold text-slate-900">{eligibleCount} students</p>
                     </div>
                   </div>
 
@@ -225,10 +396,20 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                   </p>
                 </div>
 
-                <Button onClick={() => openLaunch(q)} className="w-full">
-                  <PlayCircle className="h-4 w-4" />
-                  Generate Unique Sets & Launch Session
-                </Button>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={() => openStudentSelector(q)}
+                    className="shrink-0"
+                  >
+                    <Users className="h-4 w-4" />
+                    Students
+                  </Button>
+                  <Button onClick={() => openLaunch(q)} className="flex-1">
+                    <PlayCircle className="h-4 w-4" />
+                    Generate Sets & Launch
+                  </Button>
+                </div>
               </Card>
             );
           })}
@@ -258,7 +439,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
               >
                 {classrooms.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.code} — {c.name} ({c.studentIds?.length || 0} students)
+                    {c.code} — Room {c.name} ({c.studentIds?.length || 0} students)
                   </option>
                 ))}
               </Select>
@@ -301,6 +482,45 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                 required
               />
             </Field>
+          </div>
+
+          {/* Quiz Student Selection */}
+          <div className="rounded-lg border border-slate-200 p-3 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700">Eligible Students</span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEligibilityMode('classroom')}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                    eligibilityMode === 'classroom'
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  All Classroom Students
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEligibilityMode('selected')}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                    eligibilityMode === 'selected'
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  Select Specific Students ({selectedStudentIds.size})
+                </button>
+              </div>
+            </div>
+            {eligibilityMode === 'selected' &&
+              renderStudentChecklist(
+                studentSearch,
+                setStudentSearch,
+                selectedStudentIds,
+                setSelectedStudentIds,
+                classroomId
+              )}
           </div>
 
           <div className="rounded-lg border border-slate-200 p-3 space-y-2">
@@ -382,7 +602,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                 onChange={(e) => setAllowFallback(e.target.checked)}
                 className="h-4 w-4 rounded"
               />
-              Allow accessibility fallback when device orientation sensor is unavailable/denied
+              Allow accessibility fallback when motion sensor is unavailable/denied
             </label>
           </div>
 
@@ -416,12 +636,76 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
         </form>
       </Modal>
 
+      {/* Edit Quiz Eligible Students Modal */}
+      <Modal
+        open={Boolean(editingStudentsQuiz)}
+        onClose={() => setEditingStudentsQuiz(null)}
+        title={editingStudentsQuiz ? `Eligible Students — ${editingStudentsQuiz.title}` : ''}
+        maxWidth="lg"
+      >
+        {editingStudentsQuiz && (
+          <div className="space-y-4">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setEditMode('classroom')}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+                  editMode === 'classroom'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-100 text-slate-700'
+                }`}
+              >
+                All Classroom Students
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditMode('selected')}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+                  editMode === 'selected'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-100 text-slate-700'
+                }`}
+              >
+                Selected Students Only ({editSelectedIds.size})
+              </button>
+            </div>
+
+            {editMode === 'selected' ? (
+              renderStudentChecklist(
+                editSearch,
+                setEditSearch,
+                editSelectedIds,
+                setEditSelectedIds,
+                editingStudentsQuiz.classroomId
+              )
+            ) : (
+              <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+                All students enrolled in the assigned classroom will be eligible to scan the session QR.
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditingStudentsQuiz(null)}
+              >
+                Cancel
+              </Button>
+              <Button type="button" loading={savingStudents} onClick={() => void handleSaveQuizStudents()}>
+                Save Student Selection
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
       {/* Launch Session Modal */}
       <Modal
         open={Boolean(launchQuiz)}
         onClose={() => setLaunchQuiz(null)}
         title="Prepare & Validate Examination Session"
-        description="The Dynamic Quiz Engine ensures every enrolled student can receive a strictly unique question set."
+        description="The Dynamic Quiz Engine ensures every eligible student can receive a strictly unique question set."
       >
         {launchQuiz && (
           <form onSubmit={handleLaunchSession} className="space-y-4">
@@ -438,7 +722,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
               <Field
                 label="Minimum Base Sets"
                 htmlFor="ls-sets"
-                hint="Auto-expanded to match enrolled classroom size."
+                hint="Auto-expanded to match eligible student count."
               >
                 <Input
                   id="ls-sets"

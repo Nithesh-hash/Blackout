@@ -104,6 +104,8 @@ export interface Quiz {
   topicDistribution?: Record<string, number>;
   autoSubmitOnExpiry: boolean;
   resultsPublished: boolean;
+  eligibilityMode?: 'classroom' | 'selected';
+  eligibleStudentIds?: string[];
   unlockConfig: UnlockConfig;
   status: 'draft' | 'ready' | 'archived';
 }
@@ -115,6 +117,8 @@ export interface QuizSession {
   facultyId: string;
   title: string;
   status: SessionStatus;
+  eligibilityMode?: 'classroom' | 'selected';
+  eligibleStudentIds?: string[];
   activeQrTokenId?: string | null;
   generatedSetCount: number;
   uniqueSetCapacityValidated: boolean;

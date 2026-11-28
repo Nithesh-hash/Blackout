@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { QrCode, Play, CheckCircle2, Clock } from 'lucide-react';
@@ -16,7 +16,8 @@ export const StudentDashboard: React.FC = () => {
   const navigate = useNavigate();
 
   const [classrooms, setClassrooms] = useState<Classroom[]>([]);
-  const [sessions, setSessions] = useState<QuizSession[]>([]);
+  const [classroomSessions, setClassroomSessions] = useState<QuizSession[]>([]);
+  const [selectedSessions, setSelectedSessions] = useState<QuizSession[]>([]);
   const [attempts, setAttempts] = useState<QuizAttempt[]>([]);
   const [results, setResults] = useState<ExamResult[]>([]);
   const [scannerSession, setScannerSession] = useState<QuizSession | null>(null);
@@ -28,8 +29,14 @@ export const StudentDashboard: React.FC = () => {
     const unsubClass = onSnapshot(
       query(collection(db, 'classrooms'), where('studentIds', 'array-contains', uid)),
       (snap) => {
-        const list = snap.docs.map((d) => d.data() as Classroom);
-        setClassrooms(list);
+        setClassrooms(snap.docs.map((d) => d.data() as Classroom));
+      }
+    );
+
+    const unsubSelected = onSnapshot(
+      query(collection(db, 'quizSessions'), where('eligibleStudentIds', 'array-contains', uid)),
+      (snap) => {
+        setSelectedSessions(snap.docs.map((d) => d.data() as QuizSession));
       }
     );
 
@@ -49,6 +56,7 @@ export const StudentDashboard: React.FC = () => {
 
     return () => {
       unsubClass();
+      unsubSelected();
       unsubAttempts();
       unsubResults();
     };
@@ -56,16 +64,30 @@ export const StudentDashboard: React.FC = () => {
 
   useEffect(() => {
     if (classrooms.length === 0) {
-      setSessions([]);
+      setClassroomSessions([]);
       return;
     }
     const ids = classrooms.map((c) => c.id).slice(0, 10);
     const unsub = onSnapshot(
       query(collection(db, 'quizSessions'), where('classroomId', 'in', ids)),
-      (snap) => setSessions(snap.docs.map((d) => d.data() as QuizSession))
+      (snap) => setClassroomSessions(snap.docs.map((d) => d.data() as QuizSession))
     );
     return () => unsub();
   }, [classrooms]);
+
+  const sessions = useMemo(() => {
+    if (!profile) return [];
+    const merged = new Map<string, QuizSession>();
+    for (const s of classroomSessions) {
+      if (s.eligibilityMode !== 'selected' || s.eligibleStudentIds?.includes(profile.uid)) {
+        merged.set(s.id, s);
+      }
+    }
+    for (const s of selectedSessions) {
+      merged.set(s.id, s);
+    }
+    return Array.from(merged.values());
+  }, [classroomSessions, selectedSessions, profile]);
 
   const attemptBySession = new Map(attempts.map((a) => [a.sessionId, a]));
 
@@ -80,7 +102,7 @@ export const StudentDashboard: React.FC = () => {
           {sessions.length === 0 ? (
             <EmptyState
               title="No active or scheduled quizzes"
-              description="When your instructor launches a quiz for one of your enrolled classrooms, it will appear here."
+              description="When your instructor selects you or launches a quiz for your classroom, it will appear here."
             />
           ) : (
             <div className="space-y-3">
@@ -97,7 +119,7 @@ export const StudentDashboard: React.FC = () => {
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="flex items-center gap-2">
-                          <Badge tone="neutral">{cls?.code || 'Classroom'}</Badge>
+                          <Badge tone="neutral">{cls?.code || 'Assessment'}</Badge>
                           <Badge
                             tone={
                               s.status === 'active'
