@@ -25,7 +25,7 @@ export const ClassroomsPanel: React.FC<ClassroomsPanelProps> = ({ classrooms, us
   const [code, setCode] = useState('');
   const [department, setDepartment] = useState('');
   const [semester, setSemester] = useState('');
-  const [maxCapacity, setMaxCapacity] = useState(80);
+  const [maxCapacity, setMaxCapacity] = useState(70);
   const [saving, setSaving] = useState(false);
 
   const [rosterClassroom, setRosterClassroom] = useState<Classroom | null>(null);
@@ -39,7 +39,7 @@ export const ClassroomsPanel: React.FC<ClassroomsPanelProps> = ({ classrooms, us
     setCode('');
     setDepartment('');
     setSemester('Fall 2026');
-    setMaxCapacity(80);
+    setMaxCapacity(70);
     setClassModal(true);
   };
 
@@ -153,7 +153,7 @@ export const ClassroomsPanel: React.FC<ClassroomsPanelProps> = ({ classrooms, us
                     <Badge tone="neutral" className="font-mono">
                       {c.code}
                     </Badge>
-                    <h3 className="mt-2 text-base font-semibold text-slate-900">{c.name}</h3>
+                    <h3 className="mt-2 text-base font-semibold text-slate-900">Room {c.name}</h3>
                     <p className="text-xs text-slate-500">
                       {[c.department, c.semester].filter(Boolean).join(' · ') || 'General'}
                     </p>
@@ -200,8 +200,9 @@ export const ClassroomsPanel: React.FC<ClassroomsPanelProps> = ({ classrooms, us
               <Input
                 id="c-code"
                 value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="CS-401"
+                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                placeholder="ISWE401"
+                className="font-mono uppercase"
                 required
               />
             </Field>
@@ -217,12 +218,13 @@ export const ClassroomsPanel: React.FC<ClassroomsPanelProps> = ({ classrooms, us
               />
             </Field>
           </div>
-          <Field label="Classroom Name" htmlFor="c-name">
+          <Field label="Room No." htmlFor="c-name">
             <Input
               id="c-name"
               value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Network Security — Section A"
+              onChange={(e) => setName(e.target.value.toUpperCase())}
+              placeholder="SJTG14"
+              className="font-mono uppercase"
               required
             />
           </Field>
