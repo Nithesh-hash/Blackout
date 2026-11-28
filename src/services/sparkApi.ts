@@ -1229,18 +1229,19 @@ export const sparkApi = {
     const session = sessionSnap.data() as QuizSession;
     if (session.status !== 'active') throw new Error(`Session is "${session.status}".`);
 
-    const [classSnap, quizSnap] = await Promise.all([
-      getDoc(doc(db, 'classrooms', session.classroomId)),
-      getDoc(doc(db, 'quizzes', session.quizId)),
-    ]);
-    if (!classSnap.exists() || !quizSnap.exists()) throw new Error('Classroom or quiz missing.');
-    const classroom = classSnap.data() as Classroom;
+    const quizSnap = await getDoc(doc(db, 'quizzes', session.quizId));
+    if (!quizSnap.exists()) throw new Error('Quiz configuration missing.');
     const quiz = quizSnap.data() as Quiz;
 
-    const isEligible =
-      quiz.eligibilityMode === 'selected'
-        ? (quiz.eligibleStudentIds || []).includes(actor.uid)
-        : (classroom.studentIds || []).includes(actor.uid);
+    let isEligible = false;
+    if (quiz.eligibilityMode === 'selected') {
+      isEligible = (quiz.eligibleStudentIds || []).includes(actor.uid);
+    } else {
+      const classSnap = await getDoc(doc(db, 'classrooms', session.classroomId));
+      if (!classSnap.exists()) throw new Error('Classroom missing.');
+      const classroom = classSnap.data() as Classroom;
+      isEligible = (classroom.studentIds || []).includes(actor.uid);
+    }
 
     if (!isEligible) {
       throw new Error('You are not selected or enrolled for this quiz.');
