@@ -39,21 +39,37 @@ service cloud.firestore {
         && request.auth.uid in get(/databases/$(database)/documents/classrooms/$(classroomId)).data.studentIds;
     }
 
-    // Users: self-read, admin manages all, faculty reads student profiles, one-time admin bootstrap
+    // Users: self-read, admin reads all, faculty reads student profiles.
+    // Self-registration is allowed for Student (@vitstudent.ac.in + 24MIS0001) and Faculty, plus one-time Admin bootstrap.
+    // Admin can only toggle status and accessibilityAccommodation (cannot alter user identity/registration details).
     match /users/{uid} {
       allow read: if isSignedIn() && (
         request.auth.uid == uid
         || isAdmin()
         || (isFaculty() && resource.data.role == 'student')
       );
-      allow create: if isAdmin() || (
-        isSignedIn()
+      allow create: if isSignedIn()
         && request.auth.uid == uid
-        && request.resource.data.role == 'admin'
+        && request.resource.data.uid == uid
         && request.resource.data.status == 'active'
-        && !exists(/databases/$(database)/documents/platformSettings/bootstrap)
-      );
-      allow update: if isAdmin() || (
+        && (
+          (
+            request.resource.data.role == 'student'
+            && request.resource.data.email.matches('.*@vitstudent\\.ac\\.in$')
+            && request.resource.data.registrationNumber.matches('^[0-9]{2}[A-Z]{3}[0-9]{4}$')
+          )
+          || request.resource.data.role == 'faculty'
+          || (
+            request.resource.data.role == 'admin'
+            && !exists(/databases/$(database)/documents/platformSettings/bootstrap)
+          )
+        );
+      allow update: if (
+        isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'accessibilityAccommodation', 'updatedAt'
+        ])
+      ) || (
         isActiveUser()
         && request.auth.uid == uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLoginAt'])

@@ -1,8 +1,5 @@
-import { deleteApp, initializeApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
-  getAuth,
-  signOut as firebaseSignOut,
   updateProfile,
 } from 'firebase/auth';
 import {
@@ -39,6 +36,10 @@ import {
   UserStatus,
 } from '../types/models';
 import { generateValidatedQuizSets } from '../utils/quizEngine';
+import {
+  isValidVitStudentEmail,
+  parseRegistrationNumber,
+} from '../utils/validation';
 
 async function sha256Hex(input: string): Promise<string> {
   const enc = new TextEncoder().encode(input.trim());
@@ -308,67 +309,61 @@ export const sparkApi = {
     return { ok: true, role: profile.role };
   },
 
-  async createUserAccount(data: {
+  async registerAccount(data: {
+    role: 'student' | 'faculty';
     email: string;
     password: string;
     displayName: string;
-    role: UserRole;
     registrationNumber?: string;
     department?: string;
-    accessibilityAccommodation?: boolean;
   }) {
-    const actor = await getCurrentActor();
-    if (actor.role !== 'admin') throw new Error('Admin access required.');
-    if (!firebaseApp) throw new Error('Firebase app unavailable.');
-    if (data.role === 'student' && !data.registrationNumber?.trim()) {
-      throw new Error('Registration number is required for students.');
-    }
-
+    if (!firebaseApp) throw new Error('Firebase is not configured.');
     const normalizedEmail = data.email.trim().toLowerCase();
-    // Create Auth user on a secondary Firebase App instance so Admin stays signed in
-    const secondaryApp = initializeApp(firebaseApp.options, `prov-${Date.now()}`);
-    const secondaryAuth = getAuth(secondaryApp);
-    try {
-      const cred = await createUserWithEmailAndPassword(
-        secondaryAuth,
-        normalizedEmail,
-        data.password
-      );
-      await updateProfile(cred.user, { displayName: data.displayName.trim() });
-
-      await setDoc(doc(db, 'users', cred.user.uid), {
-        uid: cred.user.uid,
-        email: normalizedEmail,
-        displayName: data.displayName.trim(),
-        role: data.role,
-        registrationNumber: data.registrationNumber?.trim() || null,
-        department: data.department?.trim() || '',
-        status: 'active',
-        accessibilityAccommodation: Boolean(data.accessibilityAccommodation),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
-      await writeAuditLog({
-        actor,
-        action: 'create_user',
-        targetType: 'user',
-        targetId: cred.user.uid,
-        details: { role: data.role, email: normalizedEmail },
-      });
-      await firebaseSignOut(secondaryAuth);
-      return { uid: cred.user.uid };
-    } finally {
-      await deleteApp(secondaryApp).catch(() => {});
+    const trimmedName = data.displayName.trim();
+    if (!trimmedName || !normalizedEmail || data.password.length < 8) {
+      throw new Error('Name, email, and a password of at least 8 characters are required.');
     }
+
+    let finalRegNo: string | null = null;
+    let finalDept = data.department?.trim() || '';
+
+    if (data.role === 'student') {
+      if (!isValidVitStudentEmail(normalizedEmail)) {
+        throw new Error('Student email must end with @vitstudent.ac.in.');
+      }
+      const parsed = parseRegistrationNumber(data.registrationNumber || '');
+      if (!parsed.valid) {
+        throw new Error(
+          'Registration number must match format 24MIS0001 (2-digit year + 3-letter department + 4 digits).'
+        );
+      }
+      finalRegNo = parsed.normalized;
+      if (!finalDept) finalDept = parsed.department || '';
+    } else if (!finalDept) {
+      throw new Error('Department is required for faculty registration.');
+    }
+
+    const cred = await createUserWithEmailAndPassword(auth, normalizedEmail, data.password);
+    await updateProfile(cred.user, { displayName: trimmedName });
+
+    await setDoc(doc(db, 'users', cred.user.uid), {
+      uid: cred.user.uid,
+      email: normalizedEmail,
+      displayName: trimmedName,
+      role: data.role,
+      registrationNumber: finalRegNo,
+      department: finalDept,
+      status: 'active',
+      accessibilityAccommodation: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    return { uid: cred.user.uid, role: data.role };
   },
 
   async updateUserAccount(data: {
     uid: string;
-    displayName?: string;
-    role?: UserRole;
-    registrationNumber?: string;
-    department?: string;
     status?: UserStatus;
     accessibilityAccommodation?: boolean;
   }) {
@@ -383,17 +378,9 @@ export const sparkApi = {
     if (!snap.exists()) throw new Error('User not found.');
     const existing = snap.data() as UserProfile;
 
-    const nextRole = data.role ?? existing.role;
     const nextStatus = data.status ?? existing.status;
 
     await updateDoc(ref, {
-      displayName: data.displayName?.trim() || existing.displayName,
-      role: nextRole,
-      registrationNumber:
-        data.registrationNumber !== undefined
-          ? data.registrationNumber.trim() || null
-          : existing.registrationNumber ?? null,
-      department: data.department !== undefined ? data.department.trim() : existing.department ?? '',
       status: nextStatus,
       accessibilityAccommodation:
         data.accessibilityAccommodation !== undefined
@@ -404,13 +391,13 @@ export const sparkApi = {
 
     await writeAuditLog({
       actor,
-      action: 'update_user',
+      action: 'update_user_access',
       targetType: 'user',
       targetId: data.uid,
-      details: { nextRole, nextStatus },
+      details: { nextStatus },
     });
 
-    return { uid: data.uid, role: nextRole, status: nextStatus };
+    return { uid: data.uid, role: existing.role, status: nextStatus };
   },
 
   async upsertClassroom(data: {

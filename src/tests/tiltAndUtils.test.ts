@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { isAngleWithinRange } from '../hooks/useDeviceTilt';
 import { getFriendlyErrorMessage } from '../services/api';
 import { generateValidatedQuizSets } from '../utils/quizEngine';
+import { isValidVitStudentEmail, parseRegistrationNumber } from '../utils/validation';
 
 describe('Mobile tilt unlock & Spark Quiz Engine', () => {
   it('accepts tilt angles within configured target ± tolerance', () => {
@@ -40,5 +41,20 @@ describe('Mobile tilt unlock & Spark Quiz Engine', () => {
     expect(res.valid).toBe(true);
     expect(res.sets.length).toBe(15);
     expect(new Set(res.sets.map((s) => s.combinationSignature)).size).toBe(15);
+  });
+
+  it('validates @vitstudent.ac.in email and 24MIS0001 registration number format', () => {
+    expect(isValidVitStudentEmail('rohan.2024@vitstudent.ac.in')).toBe(true);
+    expect(isValidVitStudentEmail('rohan@gmail.com')).toBe(false);
+
+    expect(parseRegistrationNumber('24mis0001')).toEqual({
+      valid: true,
+      normalized: '24MIS0001',
+      year: '2024',
+      department: 'MIS',
+      serial: '0001',
+    });
+    expect(parseRegistrationNumber('24MI0001').valid).toBe(false);
+    expect(parseRegistrationNumber('241230001').valid).toBe(false);
   });
 });

@@ -344,7 +344,7 @@ export const ClassroomsPanel: React.FC<ClassroomsPanelProps> = ({ classrooms, us
               <div className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2">
                 {studentUsers.length === 0 ? (
                   <p className="p-3 text-center text-xs text-slate-500">
-                    No active student accounts found. Provision students in the Users tab first.
+                    No active student accounts found yet. Students register on the login portal using their @vitstudent.ac.in email.
                   </p>
                 ) : (
                   studentUsers.map((s) => {
