@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ShieldCheck, LogOut, FlaskConical } from 'lucide-react';
 import { TestPersonaKey, useAuth } from '../../contexts/AuthContext';
 import { isEmulatorMode } from '../../config/firebase';
@@ -105,6 +105,7 @@ export const AppShell: React.FC<{
   children: React.ReactNode;
 }> = ({ title, subtitle, navItems, activeTab, onTabChange, children }) => {
   const { profile, signOut } = useAuth();
+  const location = useLocation();
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -131,6 +132,30 @@ export const AppShell: React.FC<{
           </div>
 
           <div className="flex items-center gap-3">
+            {profile?.role === 'admin' && (
+              <div className="hidden items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5 sm:flex">
+                <Link
+                  to="/admin"
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                    location.pathname === '/admin'
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Admin
+                </Link>
+                <Link
+                  to="/faculty"
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                    location.pathname === '/faculty'
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Faculty View
+                </Link>
+              </div>
+            )}
             {profile && (
               <div className="hidden text-right sm:block">
                 <p className="text-xs font-medium text-slate-900">{profile.displayName}</p>

@@ -1,24 +1,59 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { ShieldCheck, Lock, AlertTriangle, Settings2 } from 'lucide-react';
+import {
+  ShieldCheck,
+  Lock,
+  AlertTriangle,
+  Settings2,
+  GraduationCap,
+  BookOpenCheck,
+  Shield,
+} from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { isEmulatorMode, isFirebaseConfigured } from '../config/firebase';
 import { api, getFriendlyErrorMessage } from '../services/api';
+import { UserRole } from '../types/models';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Field, Input } from '../components/ui/Input';
 import { Modal } from '../components/ui/Modal';
 import { useToast } from '../components/ui/Toast';
 
+const PORTAL_META: Record<
+  UserRole,
+  { label: string; placeholder: string; hint: string; icon: React.ReactNode }
+> = {
+  student: {
+    label: 'Student',
+    placeholder: 'student@institution.edu',
+    hint: 'Sign in with your student account to scan classroom QR codes and attempt exams.',
+    icon: <GraduationCap className="h-4 w-4" />,
+  },
+  faculty: {
+    label: 'Faculty',
+    placeholder: 'faculty@institution.edu',
+    hint: 'Sign in with your faculty account to manage question banks, QR sessions, and reports.',
+    icon: <BookOpenCheck className="h-4 w-4" />,
+  },
+  admin: {
+    label: 'Admin',
+    placeholder: 'admin@institution.edu',
+    hint: 'Sign in as institution administrator to provision faculty, students, and classrooms.',
+    icon: <Shield className="h-4 w-4" />,
+  },
+};
+
 export const LoginPage: React.FC = () => {
   const { firebaseUser, profile, loading, switchingPersona, authError, signIn, switchTestPersona } =
     useAuth();
   const { pushToast } = useToast();
 
+  const [selectedPortal, setSelectedPortal] = useState<UserRole>('student');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [adminExists, setAdminExists] = useState<boolean>(false);
 
   const [bootstrapOpen, setBootstrapOpen] = useState(false);
   const [bootName, setBootName] = useState('');
@@ -26,14 +61,20 @@ export const LoginPage: React.FC = () => {
   const [bootPassword, setBootPassword] = useState('');
   const [bootLoading, setBootLoading] = useState(false);
 
+  useEffect(() => {
+    if (!isFirebaseConfigured || isEmulatorMode) return;
+    void api
+      .hasExistingAdmin()
+      .then(setAdminExists)
+      .catch(() => setAdminExists(false));
+  }, []);
+
   if (isEmulatorMode && (loading || switchingPersona)) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
         <div className="flex flex-col items-center gap-3 text-center">
           <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-900 border-t-transparent" />
-          <p className="text-sm font-medium text-slate-700">
-            Entering local test environment...
-          </p>
+          <p className="text-sm font-medium text-slate-700">Entering local test environment...</p>
         </div>
       </div>
     );
@@ -75,8 +116,8 @@ export const LoginPage: React.FC = () => {
         email: bootEmail,
         password: bootPassword,
       });
-      pushToast('Initial administrator created. Signing in...', 'success');
-      await signIn(bootEmail, bootPassword);
+      pushToast('Initial administrator created.', 'success');
+      setAdminExists(true);
       setBootstrapOpen(false);
     } catch (err) {
       pushToast(getFriendlyErrorMessage(err), 'error');
@@ -84,6 +125,8 @@ export const LoginPage: React.FC = () => {
       setBootLoading(false);
     }
   };
+
+  const portal = PORTAL_META[selectedPortal];
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-8">
@@ -107,9 +150,7 @@ export const LoginPage: React.FC = () => {
                 <p>
                   Copy <code className="rounded bg-amber-100 px-1">.env.example</code> to{' '}
                   <code className="rounded bg-amber-100 px-1">.env</code> and set your Firebase Web
-                  App credentials, or set{' '}
-                  <code className="rounded bg-amber-100 px-1">VITE_USE_FIREBASE_EMULATORS=true</code>{' '}
-                  for local Firebase Emulator testing.
+                  App credentials.
                 </p>
               </div>
             </div>
@@ -137,13 +178,46 @@ export const LoginPage: React.FC = () => {
         )}
 
         <Card>
+          {/* Role Portal Selector */}
+          <div
+            role="tablist"
+            aria-label="Select portal"
+            className="mb-4 grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1"
+          >
+            {(['student', 'faculty', 'admin'] as UserRole[]).map((roleKey) => {
+              const active = selectedPortal === roleKey;
+              const meta = PORTAL_META[roleKey];
+              return (
+                <button
+                  key={roleKey}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSelectedPortal(roleKey)}
+                  className={`flex items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors ${
+                    active
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {meta.icon}
+                  <span>{meta.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <p className="mb-4 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+            {portal.hint}
+          </p>
+
           <form onSubmit={handleLogin} className="space-y-4">
-            <Field label="Institutional Email" htmlFor="login-email">
+            <Field label={`${portal.label} Email`} htmlFor="login-email">
               <Input
                 id="login-email"
                 type="email"
                 autoComplete="email"
-                placeholder="name@institution.edu"
+                placeholder={portal.placeholder}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -176,22 +250,22 @@ export const LoginPage: React.FC = () => {
               disabled={!isFirebaseConfigured}
             >
               <Lock className="h-4 w-4" />
-              Sign in to BlackOut
+              Sign in to {portal.label} Dashboard
             </Button>
           </form>
 
-          <div className="mt-5 border-t border-slate-100 pt-4 text-center">
+          <div className="mt-5 border-t border-slate-100 pt-4 text-center space-y-2">
             <p className="text-xs text-slate-500">
-              Accounts are provisioned by your institution administrator.
+              Student and Faculty accounts are created by your Administrator in the Admin Dashboard.
             </p>
-            {isFirebaseConfigured && (
+            {isFirebaseConfigured && !adminExists && (
               <button
                 type="button"
                 onClick={() => setBootstrapOpen(true)}
-                className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-950"
               >
                 <Settings2 className="h-3.5 w-3.5" />
-                First-time platform setup (Bootstrap Admin)
+                First-time platform setup (Create First Admin)
               </button>
             )}
           </div>
@@ -208,7 +282,7 @@ export const LoginPage: React.FC = () => {
         open={bootstrapOpen}
         onClose={() => setBootstrapOpen(false)}
         title="Initialize First Administrator"
-        description="Available only when zero administrator accounts exist in Firestore."
+        description="Available only once when zero administrator accounts exist."
       >
         <form onSubmit={handleBootstrapAdmin} className="space-y-4">
           <Field label="Full Name" htmlFor="boot-name">
