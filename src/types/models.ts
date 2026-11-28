@@ -40,6 +40,7 @@ export interface UserProfile {
 
 export interface PlatformSettings {
   defaultQrTtlSeconds: number;
+  defaultQuizDurationMinutes?: number;
   defaultTiltTargetDeg: number;
   defaultTiltToleranceDeg: number;
   defaultHoldDurationMs: number;

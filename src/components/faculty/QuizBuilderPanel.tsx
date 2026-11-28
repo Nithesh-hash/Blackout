@@ -32,15 +32,17 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
   const [description, setDescription] = useState('');
   const [classroomId, setClassroomId] = useState('');
   const [bankId, setBankId] = useState('');
-  const [durationMinutes, setDurationMinutes] = useState(30);
+  const [durationMinutes, setDurationMinutes] = useState(
+    settings?.defaultQuizDurationMinutes ?? 20
+  );
   const [questionsPerStudent, setQuestionsPerStudent] = useState(10);
   const [easyCount, setEasyCount] = useState(0);
   const [mediumCount, setMediumCount] = useState(0);
   const [hardCount, setHardCount] = useState(0);
   const [autoSubmit, setAutoSubmit] = useState(true);
   const [tiltTargetDeg, setTiltTargetDeg] = useState(settings?.defaultTiltTargetDeg ?? 25);
-  const [tiltToleranceDeg, setTiltToleranceDeg] = useState(settings?.defaultTiltToleranceDeg ?? 12);
-  const [holdDurationMs, setHoldDurationMs] = useState(settings?.defaultHoldDurationMs ?? 1500);
+  const [tiltToleranceDeg, setTiltToleranceDeg] = useState(settings?.defaultTiltToleranceDeg ?? 10);
+  const [holdDurationMs, setHoldDurationMs] = useState(settings?.defaultHoldDurationMs ?? 2000);
   const [allowFallback, setAllowFallback] = useState(settings?.allowAccessibilityFallback ?? true);
   const [savingQuiz, setSavingQuiz] = useState(false);
 
@@ -64,15 +66,15 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
     setDescription('');
     setClassroomId(firstClass);
     setBankId(matchingBank?.id || '');
-    setDurationMinutes(30);
+    setDurationMinutes(settings?.defaultQuizDurationMinutes ?? 20);
     setQuestionsPerStudent(10);
     setEasyCount(0);
     setMediumCount(0);
     setHardCount(0);
     setAutoSubmit(true);
     setTiltTargetDeg(settings?.defaultTiltTargetDeg ?? 25);
-    setTiltToleranceDeg(settings?.defaultTiltToleranceDeg ?? 12);
-    setHoldDurationMs(settings?.defaultHoldDurationMs ?? 1500);
+    setTiltToleranceDeg(settings?.defaultTiltToleranceDeg ?? 10);
+    setHoldDurationMs(settings?.defaultHoldDurationMs ?? 2000);
     setAllowFallback(settings?.allowAccessibilityFallback ?? true);
     setQuizModal(true);
   };

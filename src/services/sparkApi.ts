@@ -286,9 +286,10 @@ export const sparkApi = {
     });
     batch.set(doc(db, 'platformSettings', 'global'), {
       defaultQrTtlSeconds: 120,
+      defaultQuizDurationMinutes: 20,
       defaultTiltTargetDeg: 25,
-      defaultTiltToleranceDeg: 12,
-      defaultHoldDurationMs: 1500,
+      defaultTiltToleranceDeg: 10,
+      defaultHoldDurationMs: 2000,
       allowAccessibilityFallback: true,
       maxSessionDurationMinutes: 180,
       updatedAt: serverTimestamp(),
@@ -504,6 +505,7 @@ export const sparkApi = {
 
   async updatePlatformSettings(data: {
     defaultQrTtlSeconds: number;
+    defaultQuizDurationMinutes?: number;
     defaultTiltTargetDeg: number;
     defaultTiltToleranceDeg: number;
     defaultHoldDurationMs: number;

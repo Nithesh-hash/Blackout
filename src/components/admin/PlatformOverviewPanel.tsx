@@ -36,21 +36,25 @@ export const PlatformOverviewPanel: React.FC<PlatformOverviewPanelProps> = ({
 }) => {
   const { pushToast } = useToast();
   const [qrTtl, setQrTtl] = useState(settings?.defaultQrTtlSeconds ?? 120);
+  const [defaultQuizDuration, setDefaultQuizDuration] = useState(
+    settings?.defaultQuizDurationMinutes ?? 20
+  );
   const [tiltTarget, setTiltTarget] = useState(settings?.defaultTiltTargetDeg ?? 25);
-  const [tiltTol, setTiltTol] = useState(settings?.defaultTiltToleranceDeg ?? 12);
-  const [holdMs, setHoldMs] = useState(settings?.defaultHoldDurationMs ?? 1500);
+  const [tiltTol, setTiltTol] = useState(settings?.defaultTiltToleranceDeg ?? 10);
+  const [holdMs, setHoldMs] = useState(settings?.defaultHoldDurationMs ?? 2000);
   const [maxDuration, setMaxDuration] = useState(settings?.maxSessionDurationMinutes ?? 180);
   const [allowFallback, setAllowFallback] = useState(settings?.allowAccessibilityFallback ?? true);
   const [savingSettings, setSavingSettings] = useState(false);
 
   useEffect(() => {
     if (!settings) return;
-    setQrTtl(settings.defaultQrTtlSeconds);
-    setTiltTarget(settings.defaultTiltTargetDeg);
-    setTiltTol(settings.defaultTiltToleranceDeg);
-    setHoldMs(settings.defaultHoldDurationMs);
-    setMaxDuration(settings.maxSessionDurationMinutes);
-    setAllowFallback(settings.allowAccessibilityFallback);
+    setQrTtl(settings.defaultQrTtlSeconds ?? 120);
+    setDefaultQuizDuration(settings.defaultQuizDurationMinutes ?? 20);
+    setTiltTarget(settings.defaultTiltTargetDeg ?? 25);
+    setTiltTol(settings.defaultTiltToleranceDeg ?? 10);
+    setHoldMs(settings.defaultHoldDurationMs ?? 2000);
+    setMaxDuration(settings.maxSessionDurationMinutes ?? 180);
+    setAllowFallback(settings.allowAccessibilityFallback ?? true);
   }, [settings]);
 
   const activeSessions = sessions.filter((s) => s.status === 'active' || s.status === 'paused');
@@ -73,6 +77,7 @@ export const PlatformOverviewPanel: React.FC<PlatformOverviewPanelProps> = ({
     try {
       await api.updatePlatformSettings({
         defaultQrTtlSeconds: Number(qrTtl),
+        defaultQuizDurationMinutes: Number(defaultQuizDuration),
         defaultTiltTargetDeg: Number(tiltTarget),
         defaultTiltToleranceDeg: Number(tiltTol),
         defaultHoldDurationMs: Number(holdMs),
@@ -298,6 +303,16 @@ export const PlatformOverviewPanel: React.FC<PlatformOverviewPanelProps> = ({
               max={3600}
               value={qrTtl}
               onChange={(e) => setQrTtl(Number(e.target.value))}
+            />
+          </Field>
+          <Field label="Default Quiz Duration (minutes)" htmlFor="set-defdur">
+            <Input
+              id="set-defdur"
+              type="number"
+              min={1}
+              max={240}
+              value={defaultQuizDuration}
+              onChange={(e) => setDefaultQuizDuration(Number(e.target.value))}
             />
           </Field>
           <Field label="Max Quiz Duration (minutes)" htmlFor="set-maxdur">
